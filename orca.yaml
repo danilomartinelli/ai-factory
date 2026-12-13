@@ -1,0 +1,16 @@
+scripts:
+  setup: ./.orca/hostinger prepare-env && npm ci
+
+environmentRecipes:
+  - id: hostinger
+    name: Shared Hostinger VPS
+    create: ./.orca/hostinger create
+    suspend: ./.orca/hostinger suspend
+    resume: ./.orca/hostinger resume
+    destroy: ./.orca/hostinger destroy
+    passEnv: [WORKSPACE_DNS_SUFFIX, SSH_AUTH_SOCK, GH_CONFIG_DIR, DOCKER_CONFIG, XDG_CACHE_HOME, DBUS_SESSION_BUS_ADDRESS]
+    timeoutSeconds:
+      create: 600
+      resume: 180
+      suspend: 90
+      destroy: 90
