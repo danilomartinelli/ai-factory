@@ -376,16 +376,34 @@ async function meet() {
     renderFeed()
   }
 }
+// Live updates must not remove an open menu or the button holding focus.
+function menuTrigger(id, action, icon, label) {
+  const container = $('#' + id)
+  let button = container.firstElementChild
+  if (!button) {
+    button = document.createElement('button')
+    button.dataset.act = action
+    button.setAttribute('aria-haspopup', 'true')
+    button.setAttribute('aria-expanded', 'false')
+    container.append(button)
+  }
+  if (button.textContent !== label) {
+    button.innerHTML = ic(icon) + '<span>' + esc(label) + '</span>' + ic(ChevronDown)
+    button.setAttribute('aria-label', label)
+  }
+}
 function controls() {
   const action = live ? 'Detecção automática' : 'Nova tarefa'
   $('#add').setAttribute('aria-label', action)
   $('#add').innerHTML = ic(live ? Radio : Plus) + (live ? 'Detecção' : 'Nova tarefa')
-  $('#mode').innerHTML =
-    `<button data-act="mode" aria-haspopup="true">${ic(live ? Radio : Gamepad2)}${!live ? 'Simulação' : connected ? 'Ao vivo' : 'Sem conexão'}${ic(ChevronDown)}</button>`
-  $('#floors').innerHTML =
-    `<button data-act="floor">${ic(Layers)}${floor ? '2º · Estratégia' : '1º · Engenharia'}${ic(ChevronDown)}</button>`
-  $('#cameras').innerHTML =
-    `<button data-act="camera" aria-haspopup="true">${ic(Box)}<span>${view < 0 ? 'Visão geral' : robotName(view)}</span>${ic(ChevronDown)}</button>`
+  menuTrigger(
+    'mode',
+    'mode',
+    live ? Radio : Gamepad2,
+    !live ? 'Simulação' : connected ? 'Ao vivo' : 'Sem conexão',
+  )
+  menuTrigger('floors', 'floor', Layers, floor ? '2º · Estratégia' : '1º · Engenharia')
+  menuTrigger('cameras', 'camera', Box, view < 0 ? 'Visão geral' : robotName(view))
   const full = document.body.classList.contains('immersive')
   $('#expand').innerHTML = btn(
     full ? Minimize : Maximize,
@@ -660,13 +678,17 @@ async function loadTeam(workspace) {
     if (box !== $('#nativeTeam')) return
     chosenProject = info.workspace
     const picker = info.projects?.length
-      ? `<label>Projeto local<select id="projectChoice">${info.workspace ? '' : '<option value="">Escolha uma pasta</option>'}${info.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === info.workspace ? 'selected' : ''}>${esc(p.name)} · ${esc(p.path)}</option>`).join('')}</select></label>`
+      ? `<label>Projeto do Orca<select id="projectChoice">${info.workspace ? '' : '<option value="">Escolha um projeto</option>'}${info.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === info.workspace ? 'selected' : ''}>${esc(p.name)} · ${p.hostId === 'local' ? 'Local' : 'Remoto'} · ${esc(p.path)}</option>`).join('')}</select></label>`
       : ''
     const refresh = '<button class="outline" data-act="refreshTeam">Atualizar lista</button>'
     if (info.error) {
       box.innerHTML = picker + '<p>' + esc(info.error) + '</p>' + refresh
       return
     }
+    const remote = info.hostId && info.hostId !== 'local'
+    $('#hookHelp').textContent = remote
+      ? 'Os hooks instalados neste computador só detectam pedidos locais. Para este projeto remoto, use Harness → Fluxo ou Reunir equipe.'
+      : 'Para detectar pedidos locais, instale os hooks de Codex, Claude Code e Cursor. Isso atualiza as configurações dos três aplicativos e requer Node.js 22.12+.'
     const selected = info.selected.length ? info.selected : info.agents.slice(0, 2)
     const opts = (i) =>
       info.agents
@@ -678,8 +700,14 @@ async function loadTeam(workspace) {
     box.innerHTML =
       picker +
       `<div class="teamTitle"><b>${esc(info.name)}</b><span>${info.selected.length ? 'Ativa' : 'Inativa'}</span></div>` +
+      (info.path
+        ? `<p class="projectPath">${remote ? 'Remoto' : 'Local'} · ${esc(info.path)}</p>`
+        : '') +
+      (remote
+        ? '<p>Inicie pelo painel. Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>'
+        : '') +
       (info.discoveryFailed
-        ? '<p>CLI do Orca indisponível. Abra o provedor no projeto e atualize a lista.</p>'
+        ? '<p>Não foi possível listar os provedores instalados neste projeto. Abra o provedor no projeto e atualize a lista.</p>'
         : '') +
       (info.agents.length === 0
         ? '<p>Nenhum provedor encontrado. Inicie uma sessão do Orca neste projeto.</p>' + refresh
@@ -734,7 +762,7 @@ async function saveTeam(disable = false) {
     if ($('#teamResult'))
       $('#teamResult').textContent = disable
         ? 'Equipe desativada neste projeto.'
-        : 'Equipe salva. Teste em Harness → Fluxo ou instale os hooks para detectar pedidos.'
+        : 'Equipe salva. Teste em Harness → Fluxo ou Reunir equipe.'
   } catch {
     msg.textContent =
       'Confira o projeto ativo e as permissões. Reabra Integrações e tente novamente.'
@@ -755,7 +783,7 @@ function orcaSetup() {
     <div id="signals"></div>
     ${!live ? '<div class="actions"><button class="outline" data-act="watch">Ir para Ao vivo</button></div>' : ''}
     <h3>Detecção de pedidos</h3>
-    <p>Para iniciar pelo próprio painel, use Harness → Fluxo. Os hooks permitem detectar também pedidos de Codex, Claude Code e Cursor nesta conta. Isso atualiza as configurações locais dos três aplicativos e requer Node.js 22.12+.</p>
+    <p id="hookHelp">Os hooks detectam pedidos nos projetos locais de Codex, Claude Code e Cursor. A instalação atualiza os três aplicativos e requer Node.js 22.12+.</p>
     <div class="actions"><button class="primary" data-act="installHooks">Instalar hooks</button><button class="outline" data-act="removeHooks">Remover hooks</button></div>
     <p id="hookResult" role="status"></p>
     <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin só lê a saída das sessões que ele abriu. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
@@ -839,7 +867,14 @@ function setMode(isLive) {
     refresh()
   }
 }
+function closeMenu() {
+  const dropdown = $('.dropdown')
+  if (!dropdown) return
+  dropdown.previousElementSibling.setAttribute('aria-expanded', 'false')
+  dropdown.remove()
+}
 function menu(id, rows) {
+  $('#' + id + ' > button').setAttribute('aria-expanded', 'true')
   $('#' + id).insertAdjacentHTML(
     'beforeend',
     '<div class="dropdown">' +
@@ -967,7 +1002,7 @@ document.addEventListener('click', (e) => {
   const button = e.target.closest('[data-act]')
   const open = $('.dropdown'),
     same = open && button?.parentElement === open.parentElement
-  open?.remove()
+  closeMenu()
   if (!button || same) return
   const a = button.dataset.act
   if (commands[a]) return commands[a]()
@@ -983,7 +1018,7 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !modal.open) {
-    if ($('.dropdown')) $('.dropdown').remove()
+    if ($('.dropdown')) closeMenu()
     else if (document.body.classList.contains('immersive')) commands.full()
     else focusAt(-1)
   }

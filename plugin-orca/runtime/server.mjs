@@ -50,11 +50,12 @@ export function monitor(secret, config = {}, delay, panel, native) {
     broadcast()
   })
   if (native)
-    native.submit = (prompt, cwd) => {
+    native.submit = (prompt, cwd, manualTeam) => {
       if (auto.active() || team.snapshot().meeting) throw Error('Equipe ocupada')
       const job = auto.enqueue(
         { id: randomUUID(), agent: 4 },
         { topic: 'general', requestId: randomUUID(), orca: true, prompt, cwd, manual: true },
+        manualTeam,
       )
       if (!job) throw Error('Delegação indisponível')
       broadcast()
@@ -496,7 +497,12 @@ export async function startServer({
   function publish() {
     const tmp = new URL('.factory-session-' + randomUUID(), root)
     try {
-      const route = { ...routing, projects: native?.paths, commands: native?.commands }
+      const route = {
+        ...routing,
+        projects: native?.paths,
+        native: native?.configured,
+        commands: native?.commands,
+      }
       writeFileSync(tmp, JSON.stringify({ port, secret, routing: route }), {
         mode: 0o600,
         flag: 'wx',

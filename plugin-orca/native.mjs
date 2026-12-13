@@ -15,10 +15,14 @@ const known = ['codex', 'claude', 'cursor', 'gemini', 'openbot', 'grok']
 const labels = ['Codex', 'Claude', 'Cursor', 'Gemini', 'OpenBot', 'Grok']
 const valid = (id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id)
 const label = (id) => labels[known.indexOf(id)] || id
-export async function installed() {
+export async function installed(workspace) {
+  const id = workspace?.id
+  const selector = id && (/^(identity|folder|id):/.test(id) ? id : 'id:' + id)
+  const args = ['agent', 'installed', '--environment', 'local', '--json']
+  if (selector) args.push('--worktree', selector)
   // Only the names of enabled CLIs. No prompts or credentials on the command line.
   const query = (exe) =>
-    run(exe, ['agent', 'installed', '--environment', 'local', '--json'], {
+    run(exe, args, {
       windowsHide: true,
       timeout: 5500,
       maxBuffer: 256000,
@@ -44,6 +48,9 @@ function canonical(path) {
 function inside(path, root) {
   const rel = relative(root, path)
   return !isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)
+}
+function sameWorkspace(team, ws) {
+  return team.id === ws.id && team.path === ws.path && team.hostId === ws.hostId
 }
 function fail(text) {
   const error = new Error(text)
@@ -85,47 +92,65 @@ export function nativeTeam(orca, discover = installed) {
   async function workspaceList() {
     const { workspaces } = await host.call('workspace.list', {})
     return workspaces.flatMap((w) => {
-      if (w.hostId != null && w.hostId !== 'local') return []
-      const path = canonical(w.path)
-      return path ? [{ id: w.id, path, name: w.name }] : []
+      if (
+        typeof w.path !== 'string' ||
+        !w.path ||
+        /(?:^|[\\/])\.orca[\\/]bots(?:[\\/]|$)/i.test(w.path)
+      )
+        return []
+      const hostId = w.hostId || 'local'
+      if (hostId !== 'local' && !/^(ssh|runtime):.+/.test(hostId)) return []
+      // Remote filesystem paths are opaque to the desktop worker.
+      const path = hostId === 'local' ? canonical(w.path) : w.path
+      const name = [...new Set([w.project, w.name].filter(Boolean))].join(' · ') || path
+      return path ? [{ id: w.id, path, name, hostId }] : []
     })
   }
   let picked, fallbackFocus
-  const focusedId = async () =>
-    (await host.call('workspace.readContext', {}).catch(() => null))?.workspaceId
+  const readContext = () => host.call('workspace.readContext', {}).catch(() => null)
+  const focusedId = async () => (await readContext())?.workspaceId
   async function context(requested) {
-    const [id, list] = await Promise.all([focusedId(), workspaceList()])
+    const [ctx, list] = await Promise.all([readContext(), workspaceList()])
+    const id = ctx?.workspaceId
     const focused = list.find((w) => w.id === id)
     if (focused || id !== fallbackFocus) {
       picked = undefined
       fallbackFocus = id
     }
     if (focused) return { ws: focused, focused: true }
-    // Panel focus can leave readContext null. Only offer canonical local roots.
+    if (id) return { missing: ctx.displayName || 'atual' }
+    // Without an id, don't silently target an unrelated project.
     const ws =
       list.find((w) => w.id === (requested ?? picked)) ||
-      (requested == null && !id && list.length === 1 ? list[0] : undefined)
+      (requested == null && !ctx && list.length === 1 ? list[0] : undefined)
     return { ws, projects: list }
   }
   async function choices({ workspace } = {}) {
     if (!enabled) return { error: 'Atualize o Orca e revise as permissões do plugin.' }
-    const { ws, projects, focused } = await context(workspace)
+    const { ws, projects, focused, missing } = await context(workspace)
+    if (missing)
+      return {
+        error:
+          'O projeto ' +
+          missing +
+          ' não está acessível na lista do Orca. Confira a conexão do projeto e atualize a lista.',
+      }
     if (!ws)
       return {
         projects,
         error: projects.length
-          ? 'Escolha o projeto local para configurar a equipe.'
-          : 'Nenhum projeto local acessível. Abra uma pasta local no Orca e atualize a lista.',
+          ? 'Escolha o projeto do Orca para configurar a equipe.'
+          : 'Nenhum projeto acessível. Abra o projeto no Orca e atualize a lista.',
       }
     if (!focused) picked = ws.id
     const [cli, running] = await Promise.allSettled([
-      discover(),
+      discover(ws),
       host.call('agents.list', { workspaceId: ws.id }).catch((error) => {
         if (focused) return host.call('agents.list', {})
         throw error
       }),
     ])
-    const selected = teams.find((t) => t.id === ws.id && t.path === ws.path)
+    const selected = teams.find((t) => sameWorkspace(t, ws))
     const agents = [
       ...new Set(
         [
@@ -139,6 +164,8 @@ export function nativeTeam(orca, discover = installed) {
       projects,
       discoveryFailed: cli.status === 'rejected',
       workspace: ws.id,
+      hostId: ws.hostId,
+      path: ws.path,
       name: ws.name,
       agents,
       selected: selected?.agents || [],
@@ -151,14 +178,17 @@ export function nativeTeam(orca, discover = installed) {
       if (!enabled) return
       const { value } = await host.call('storage.get', { key })
       if (Array.isArray(value))
-        teams = value.filter(
-          (t) =>
-            typeof t?.id === 'string' &&
-            typeof t.path === 'string' &&
-            ([2, 3].includes(t.agents?.length) || (t.harness === true && t.agents?.length === 1)) &&
-            Array.isArray(t.agents) &&
-            t.agents.every(valid),
-        )
+        teams = value
+          .filter(
+            (t) =>
+              typeof t?.id === 'string' &&
+              typeof t.path === 'string' &&
+              ([2, 3].includes(t.agents?.length) ||
+                (t.harness === true && t.agents?.length === 1)) &&
+              Array.isArray(t.agents) &&
+              t.agents.every(valid),
+          )
+          .map((t) => ({ ...t, hostId: t.hostId ?? 'local' }))
     },
     choices,
     async activity() {
@@ -188,6 +218,8 @@ export function nativeTeam(orca, discover = installed) {
         const options = await choices({ workspace })
         if (
           options.workspace !== workspace ||
+          options.hostId !== ws.hostId ||
+          options.path !== ws.path ||
           new Set(agents).size !== agents.length ||
           agents.some((id) => !options.agents.includes(id))
         )
@@ -195,7 +227,14 @@ export function nativeTeam(orca, discover = installed) {
       }
       const next = teams.filter((t) => t.id !== workspace)
       if (agents.length)
-        next.push({ id: ws.id, path: ws.path, agents, harness: !!harness, edit: edit === true })
+        next.push({
+          id: ws.id,
+          path: ws.path,
+          hostId: ws.hostId,
+          agents,
+          harness: !!harness,
+          edit: edit === true,
+        })
       await host.call('storage.set', { key, value: next })
       teams = next
       api.publish?.()
@@ -207,25 +246,34 @@ export function nativeTeam(orca, discover = installed) {
     get harness() {
       return teams.some((t) => t.harness !== false)
     },
+    get configured() {
+      return teams.length > 0
+    },
     get paths() {
-      return teams.map((t) => t.path)
+      return teams.filter((t) => t.hostId === 'local').map((t) => t.path)
     },
     async manual(goal, workspace) {
       const { ws } = await context()
-      if (!ws || ws.id !== workspace || !teams.some((t) => t.path === ws.path && t.id === ws.id))
-        throw Error('Escolha uma equipe')
-      return api.submit(goal, ws.path)
+      const team = ws && teams.find((t) => sameWorkspace(t, ws))
+      if (!team || ws.id !== workspace) throw Error('Escolha uma equipe')
+      return api.submit(goal, ws.path, team)
     },
-    async resolve(cwd) {
-      const dir = canonical(cwd)
-      if (!dir) fail('O aplicativo não informou uma pasta local válida.')
-      const list = (await workspaceList())
-        .filter((w) => inside(dir, w.path))
-        .sort((a, b) => b.path.length - a.path.length)
-      const ws = list[0]
-      const team = ws && teams.find((t) => t.id === ws.id && t.path === ws.path)
-      if (!team || list[1]?.path === ws.path)
-        fail('Confira a equipe do projeto em Integrações. Nenhum pedido foi distribuído.')
+    async resolve(cwd, manualTeam) {
+      const workspaces = await workspaceList()
+      let team
+      if (manualTeam) {
+        if (teams.includes(manualTeam) && workspaces.some((w) => sameWorkspace(manualTeam, w)))
+          team = manualTeam
+      } else {
+        const dir = canonical(cwd)
+        if (!dir) fail('O aplicativo não informou uma pasta local válida.')
+        const list = workspaces
+          .filter((w) => w.hostId === 'local' && inside(dir, w.path))
+          .sort((a, b) => b.path.length - a.path.length)
+        const ws = list[0]
+        if (ws && list[1]?.path !== ws.path) team = teams.find((t) => sameWorkspace(t, ws))
+      }
+      if (!team) fail('Confira a equipe do projeto em Integrações. Nenhum pedido foi distribuído.')
       const ids = [...team.agents]
       const reserved = new Set(ids.map((id) => known.indexOf(id)))
       const members = ids.map((id) => {
@@ -316,7 +364,7 @@ export function nativeTeam(orca, discover = installed) {
 // Keep the source task and the result of each handoff distinct. Only the
 // specialist may edit, when the workspace owner has explicitly enabled it.
 export async function nativeRound(api, job, ops) {
-  const { team, members } = await api.resolve(job.cwd)
+  const { team, members } = await api.resolve(job.cwd, job.manualTeam)
   if (team.harness !== false) return runHarness(api, job, ops, team, members)
   const [lead, worker] = members
   const signal = job.controller.signal

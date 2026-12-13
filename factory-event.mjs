@@ -73,7 +73,7 @@ async function forward(input) {
     event,
   }
   const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
-  const native = !!routing?.projects?.length
+  const native = routing?.native ?? !!routing?.projects?.length
   if (native && event === 'done' && typeof input.last_assistant_message === 'string') {
     const answer = input.last_assistant_message.slice(-5000)
     const block = answer.match(/AFBEGIN([a-f0-9]{16})[\s\S]{1,4800}?AFEND\1/)

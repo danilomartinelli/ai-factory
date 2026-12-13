@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { extract, nativeTeam } from './plugin-orca/native.mjs'
 
-async function fixture(t, harness = false, edit = false) {
+async function fixture(t, harness = false, edit = false, remote = false) {
   const dir = mkdtempSync(join(tmpdir(), 'native orca-'))
   const path = join(dir, 'projeto')
   mkdirSync(path)
@@ -32,7 +32,25 @@ async function fixture(t, harness = false, edit = false) {
         case 'workspace.readContext':
           return { workspaceId: 'work1' }
         case 'workspace.list':
-          return { workspaces: [{ id: 'work1', path, name: 'Teste', hostId: 'local' }] }
+          return {
+            workspaces: [
+              {
+                id: 'standup',
+                path: join(dir, '.orca', 'bots', 'daily-standup-notes'),
+                name: 'Standup',
+                hostId: 'local',
+              },
+              remote
+                ? {
+                    id: 'work1',
+                    path: '/home/projects/ai-factory',
+                    project: 'ai-factory',
+                    name: 'main',
+                    hostId: 'runtime:cloud',
+                  }
+                : { id: 'work1', path, name: 'Teste', hostId: 'local' },
+            ],
+          }
         case 'agents.list':
           return {
             agents: [
@@ -184,7 +202,7 @@ test('Orca recusa equipe inválida e interrompe as próximas etapas sem escrever
   assert.equal(launches.length, 1)
   assert.equal(end.messages.length, 0)
 })
-test('Descoberta reúne agentes instalados e ativos, sem duplicação nem projetos remotos', async (t) => {
+test('Descoberta consulta o host do projeto e separa o mesmo caminho em máquinas diferentes', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'native local-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   let hostId = 'local'
@@ -203,7 +221,15 @@ test('Descoberta reúne agentes instalados e ativos, sem duplicação nem projet
   )
   assert.deepEqual((await api.choices()).agents, ['codex', 'opencode', 'grok'])
   hostId = 'ssh:teste'
-  assert.match((await api.choices()).error, /local/)
+  const remote = await api.choices()
+  assert.equal(remote.hostId, 'ssh:teste')
+  assert.equal(remote.workspace, 'w')
+  await api.save({ workspace: 'w', agents: ['codex'] })
+  assert.deepEqual(api.paths, [])
+  await assert.rejects(api.resolve(dir))
+  hostId = 'local'
+  assert.deepEqual((await api.choices()).selected, [])
+  await assert.rejects(api.manual('teste', 'w'))
 })
 test('O hook roteia /poteto-mode para o harness e o Orca entrega por evento', async (t) => {
   const { emit, state, waitFor, launches, outputs, notify, marked } = await fixture(t, true, true)
@@ -230,7 +256,7 @@ test('O hook roteia /poteto-mode para o harness e o Orca entrega por evento', as
   assert.match((await state()).messages[0].text, /Resposta 3/)
 })
 
-test('Painel sem foco seleciona apenas projetos locais e revalida a seleção', async (t) => {
+test('Painel sem foco exclui bots da lista e revalida a seleção', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'projetos-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const workspaces = ['um', 'dois', 'remoto'].map((id) => {
@@ -238,6 +264,9 @@ test('Painel sem foco seleciona apenas projetos locais e revalida a seleção', 
     mkdirSync(path)
     return { id, path, name: id, hostId: id === 'remoto' ? 'ssh:teste' : null }
   })
+  const bot = join(dir, '.orca', 'bots', 'daily-standup-notes')
+  mkdirSync(bot, { recursive: true })
+  workspaces.unshift({ id: 'bot', path: bot, name: 'Standup', hostId: 'local' })
   let focused, stored
   const host = {
     has: () => true,
@@ -257,21 +286,26 @@ test('Painel sem foco seleciona apenas projetos locais e revalida a seleção', 
   const info = await api.choices()
   assert.deepEqual(
     info.projects.map((p) => p.id),
-    ['um', 'dois'],
+    ['um', 'dois', 'remoto'],
   )
   assert.equal(info.workspace, undefined)
   const team = { workspace: 'dois', agents: ['codex'] }
-  await assert.rejects(api.save({ ...team, workspace: 'remoto' }))
+  await assert.rejects(api.save({ ...team, workspace: 'bot' }))
   await assert.rejects(api.save({ ...team, harness: false }))
   await api.save(team)
   assert.equal((await api.choices()).workspace, 'dois')
   assert.deepEqual(await api.roster(), { agents: ['Codex'], harness: true })
   api.submit = (goal, path) => path
-  assert.equal(await api.manual('teste', 'dois'), workspaces[1].path)
+  assert.equal(await api.manual('teste', 'dois'), join(dir, 'dois'))
   focused = { workspaceId: 'um' }
   await assert.rejects(api.manual('teste', 'dois'))
   await assert.rejects(api.save(team))
+  focused = { workspaceId: 'ausente', displayName: 'ai-factory' }
+  const missing = await api.choices()
+  assert.equal(missing.workspace, undefined)
+  assert.match(missing.error, /ai-factory/)
   focused = null
+  workspaces.shift()
   workspaces.shift()
   workspaces.pop()
   const restarted = create()
@@ -301,4 +335,42 @@ test('Um provedor executa todas as funções do pstack em sessões distintas sem
   assert.deepEqual(state.messages.map((m) => m.actor).reverse(), roles)
   assert.equal(state.messages[0].target, 'Solicitante')
   assert.equal(state.messages[2].target, 'comment-sicko')
+})
+
+test('O projeto remoto em foco aceita a equipe pelo painel e fica fora dos hooks locais', async (t) => {
+  const { calls, state, emit, launches, waitFor, outputs, marked, notify, dir } = await fixture(
+    t,
+    true,
+    false,
+    true,
+  )
+  const info = await calls['office.team']()
+  assert.equal(info.workspace, 'work1')
+  assert.equal(info.name, 'ai-factory · main')
+  assert.equal(info.hostId, 'runtime:cloud')
+  assert.equal(info.projects, undefined)
+  const { routing } = JSON.parse(readFileSync(join(dir, '.factory-session')))
+  assert.deepEqual(routing.projects, [])
+  assert.equal(routing.native, true)
+  await emit('cursor', 'beforeSubmitPrompt', { prompt: 'Corrija o login' })
+  assert.equal((await state()).meeting, null)
+  assert.equal(launches.length, 0)
+  await calls['office.meeting']({
+    action: 'start',
+    workspace: info.workspace,
+    goal: 'Como funciona o login?',
+  })
+  for (let i = 0; i < 3; i++) {
+    await waitFor(() => launches.length === i + 1)
+    const { prompt, workspaceId, terminalId } = launches[i]
+    assert.equal(workspaceId, 'work1')
+    assert.match(prompt, /plugin-orca\/pstack/)
+    assert.ok(!prompt.includes(dir))
+    outputs.set(terminalId, [marked(i, 'OK | Resultado | login.ts função validate')])
+    notify({ terminalId, state: 'done' })
+  }
+  const end = await waitFor((s) => s.messages.length === 3)
+  assert.ok(
+    end.tasks.filter((t) => t.delegated).every((t) => t.audit === 'Git remoto não inspecionado'),
+  )
 })

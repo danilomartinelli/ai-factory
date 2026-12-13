@@ -1281,6 +1281,7 @@ dialog.setup {
 .teamTitle {
   justify-content: space-between;
 }
+.projectPath,
 .teamTitle b {
   overflow-wrap: anywhere;
 }

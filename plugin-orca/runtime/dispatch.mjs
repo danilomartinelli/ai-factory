@@ -114,7 +114,7 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
     stop(job)
     notify()
   }
-  function enqueue(origin, input) {
+  function enqueue(origin, input, manualTeam) {
     const useNative = !!native && input.orca === true && typeof input.cwd === 'string'
     if (
       (mode === 'off' && !useNative) ||
@@ -151,6 +151,7 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
           : '',
       cwd: useNative ? input.cwd : undefined,
       manual: !!input.manual,
+      manualTeam,
       mode: useNative ? 'orca' : useModels ? 'models' : 'rules',
       controller: new AbortController(),
       tickets: [],
@@ -308,7 +309,7 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
         automation: {
           ...options,
           harness: !!native?.harness,
-          mode: native?.paths.length ? 'orca' : options.mode,
+          mode: native?.configured ? 'orca' : options.mode,
           queued: backlog.length,
         },
         messages,
