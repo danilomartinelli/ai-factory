@@ -76,16 +76,36 @@ export function registerPanel(orca, local) {
     return local.native.save(input)
   })
   orca.panels.handle('office.hooks', (input) => changeHooks(input))
-  orca.panels.handle('office.state', async () => {
-    const [remote, native, roster] = await Promise.allSettled([
-      localState(local.base),
+  // Slow remote status calls must not take the local panel offline.
+  let status
+  async function readStatus() {
+    status ??= Promise.allSettled([
       (local.native ? local.native.activity() : orca.host.call('agents.list', {})).then(
         nativeTasks,
       ),
       local.native?.roster(),
+    ]).finally(() => {
+      status = undefined
+    })
+    let timer
+    try {
+      return await Promise.race([
+        status,
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve([]), 2300)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  orca.panels.handle('office.state', async () => {
+    const [remote, [native, roster]] = await Promise.all([
+      localState(local.base).catch(() => null),
+      readStatus(),
     ])
-    if (remote.status === 'rejected' && native.status === 'rejected') throw Error('Sem conexão')
-    const x = remote.value || {
+    if (!remote && !native?.value) throw Error('Sem conexão')
+    const x = remote || {
       nativeOnly: true,
       tasks: [],
       seen: [],
@@ -95,12 +115,12 @@ export function registerPanel(orca, local) {
       meeting: null,
       automation: { mode: 'off' },
     }
-    x.service = local.info
-    x.roster = roster.value
+    if (local.info) x.service = local.info
+    if (roster?.value) x.roster = roster.value
     const busy = new Set(
       x.tasks.filter((t) => !t.role && t.status === 'running').map((t) => t.agent),
     )
-    for (const t of native.value || []) {
+    for (const t of native?.value || []) {
       if (busy.has(t.agent) || (!x.nativeOnly && t.status === 'done')) continue
       x.tasks.push(t)
       if (x.nativeOnly)

@@ -165,5 +165,10 @@ export function changeHooks({ action } = {}) {
     lines.push(install ? 'Reabra os aplicativos e aprove os hooks.' : 'Reabra os aplicativos.')
     if (install && completed.includes('Codex')) lines.push('No Codex CLI, revise /hooks.')
   }
-  return { ok: !failures.length, text: [...lines, ...failures].join('\n') }
+  return {
+    ok: !failures.length,
+    text: [...lines, ...failures].join('\n'),
+    success: lines.join('\n'),
+    failures,
+  }
 }

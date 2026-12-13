@@ -2,7 +2,15 @@
 import { homedir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readFileSync, writeFileSync, lstatSync, mkdirSync, renameSync, unlinkSync } from 'node:fs'
+import {
+  readFileSync,
+  writeFileSync,
+  lstatSync,
+  realpathSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+} from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
 const relay = fileURLToPath(new URL('factory-event.mjs', import.meta.url))
@@ -68,16 +76,30 @@ export function edit(config, provider, install, nodePath = process.execPath) {
 }
 function plan(provider, install, nodePath) {
   const home = homedir()
-  const path = resolve(
+  const entry = resolve(
     {
       codex: join(process.env.CODEX_HOME || join(home, '.codex'), 'hooks.json'),
       claude: join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'settings.json'),
       cursor: join(home, '.cursor', 'hooks.json'),
     }[provider],
   )
-  const stat = lstatSync(path, { throwIfNoEntry: false })
+  // Resolve the complete chain so the atomic rename replaces only the target.
+  const linked = lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()
+  let path = entry
+  if (linked) {
+    try {
+      path = realpathSync(entry)
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ELOOP')
+        throw Error('O link está quebrado ou em ciclo. Verifique ' + entry)
+      throw error
+    }
+  }
+  const stat = lstatSync(path, { throwIfNoEntry: !!linked })
   if (stat && !stat.isFile())
-    throw Error('Link ou arquivo especial preservado. Verifique ' + path)
+    throw Error('A configuração não é um arquivo comum. Verifique ' + entry)
+  if (linked && process.getuid && stat.uid !== process.getuid())
+    throw Error('O destino do link pertence a outro usuário. Verifique ' + entry)
   const raw = stat ? readFileSync(path, 'utf8') : undefined
   let config
   try {
@@ -92,21 +114,23 @@ function plan(provider, install, nodePath) {
     throw Error(error.message + ' em ' + path)
   }
   if (old === JSON.stringify(config)) return null
-  return { path, raw, data: JSON.stringify(config, null, 2) + '\n' }
+  return { path, entry, linked, stat, raw, data: JSON.stringify(config, null, 2) + '\n' }
 }
-function save({ path, raw, data }) {
+function save({ path, entry, linked, stat, raw, data }) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const tmp = path + '.' + randomUUID() + '.tmp'
   const opts = { mode: 0o600, flag: 'wx' }
   if (raw !== undefined) writeFileSync(path + '.ai-factory-' + randomUUID() + '.bak', raw, opts)
   writeFileSync(tmp, data, opts)
   try {
+    const current = lstatSync(path, { throwIfNoEntry: false })
     if (
-      (raw === undefined
-        ? lstatSync(path, { throwIfNoEntry: false })
-        : readFileSync(path, 'utf8')) !== raw
+      (linked && realpathSync(entry) !== path) ||
+      current?.dev !== stat?.dev ||
+      current?.ino !== stat?.ino ||
+      (current && (!current.isFile() || readFileSync(path, 'utf8') !== raw))
     )
-      throw Error('Arquivo alterado durante a configuração: ' + path)
+      throw Error('Arquivo alterado durante a configuração: ' + entry)
     renameSync(tmp, path)
   } catch (error) {
     unlinkSync(tmp)

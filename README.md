@@ -1,4 +1,4 @@
-# AI Factory 1.3.2 para Orca Desktop 1.4.260+
+# AI Factory 1.3.3 para Orca Desktop 1.4.260+
 
 ## Como usar seus agentes do Orca
 
@@ -39,6 +39,10 @@ As abas abertas pelo plugin permanecem disponíveis para inspeção. Resolva aut
 ## Escopo, acesso e limites
 
 O worker roda com as permissões da conta local. O plugin usa workspace:read e agent:read para identificar o projeto e os agentes visíveis. Consulta os IDs instalados pelo comando oficial `orca agent installed` quando disponível. Se o comando não estiver no PATH, consulta também a pasta `~/.orca/cli/bin`. Sem o CLI, usa os agentes abertos e as escolhas salvas. O acesso storage:own guarda a seleção por projeto. agent:launch abre novas sessões de terminal dos agentes escolhidos. O evento agent.status.changed indica o fim de uma sessão e terminal:read permite ler a saída. O código consulta somente os IDs de terminal que recebeu dessas aberturas e extrai respostas delimitadas por identificadores únicos. Os hooks Stop de Codex e Claude também podem entregar a resposta identificada. O plugin não envia teclas aos terminais nem copia tokens de autenticação.
+
+Em **Integrações**, confira **Execução** e **Instalação dos hooks**. O primeiro campo indica a máquina do projeto em foco. O segundo mostra onde o plugin altera as configurações. A branch `main` pode existir em várias máquinas. A equipe é associada ao identificador do projeto no Orca, ao host e à pasta. Quando a lista de projetos não inclui o projeto em foco, o plugin consulta o identificador pelo CLI. Se o host continuar desconhecido, o painel avisa e permite iniciar pelo identificador do Orca sem associar hooks locais.
+
+Em configurações com links simbólicos, o instalador preserva os links e faz uma cópia de segurança ao lado do arquivo de destino antes de atualizá-lo. Configurações compartilhadas com outros perfis também refletem essa mudança. Links quebrados, ciclos e arquivos especiais são preservados.
 
 Para projetos em SSH ou em outro servidor do Orca, inicie as rodadas em **Harness → Fluxo** ou **Reunir equipe**. A execução depende do suporte do host ao lançamento de sessões e à leitura do terminal. O plugin consulta os provedores do projeto e recebe o resultado pelo Orca. Os hooks e a inspeção automática de Git da máquina local não alcançam o projeto remoto. Se o projeto remoto incluir `plugin-orca/pstack/`, os agentes recebem instruções para consultar essa cópia. Caso contrário, recebem o resumo de cada etapa e devem informar a limitação.
 
