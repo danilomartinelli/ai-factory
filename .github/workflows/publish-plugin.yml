@@ -1,0 +1,54 @@
+name: Publicar plugin do Orca
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-orca-plugin
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Publicar apenas a pasta compilada
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s plugin-orca/orca-plugin.json
+          test -s plugin-orca/panel.html
+          node -e "import('./plugin-orca/worker.mjs')"
+          git add -- plugin-orca
+          tree=$(git write-tree --prefix=plugin-orca/)
+          git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          if [[ $(git rev-parse origin/main) != "$GITHUB_SHA" ]]; then
+            echo "Há uma versão mais recente da main."
+            exit 0
+          fi
+          parents=()
+          if git show-ref --verify --quiet refs/remotes/origin/plugin; then
+            if [[ $(git rev-parse 'origin/plugin^{tree}') == "$tree" ]]; then
+              echo "Plugin já publicado."
+              exit 0
+            fi
+            parents=(-p origin/plugin)
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "AI Factory · main $GITHUB_SHA")
+          git push origin "$commit:refs/heads/plugin"
