@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "test": "node --test",
+    "publish:plugin": "bash scripts/publish-plugin.sh",
     "build": "node catalog.mjs && vite build && node pack-orca.mjs",
     "start": "node server.mjs",
     "agent": "node agent.mjs",

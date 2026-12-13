@@ -364,6 +364,7 @@ export function monitor(secret, config = {}, delay, panel, native) {
       const { zipSync } = await import('fflate')
       const files = [
         'pack-orca.mjs',
+        'scripts/publish-plugin.sh',
         'src/orca.js',
         'plugin-orca/orca-plugin.json',
         'plugin-orca/panel.html',

@@ -133,3 +133,5 @@ Para editar o projeto, instale as dependências com npm ci. Use npm test para te
 ## Publicação do plugin
 
 A cada push na `main`, o [workflow de publicação](.github/workflows/publish-plugin.yml) compila o projeto e roda os testes. Se tudo passar e o conteúdo mudar, ele publica a pasta `plugin-orca` na raiz da branch `plugin`. Edite a `main` para que as mudanças entrem na próxima publicação. Também é possível rodar o workflow pela aba Actions.
+
+Se o GitHub Actions estiver indisponível, um mantenedor com acesso de escrita pode executar `npm run publish:plugin` em um clone com Git, Bash e Node.js 24. O comando baixa a `main` do remoto `origin` em uma pasta temporária, compila e testa antes de publicar. Faça o push das mudanças na `main` primeiro. Arquivos locais sem commit ficam fora da publicação.
