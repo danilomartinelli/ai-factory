@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "ai-factory",
+  "name": "AI Factory",
+  "description": "AI Factory com harness local, agentes especializados e fluxos do pstack.",
+  "version": "1.3.1",
+  "engines": {
+    "orca": ">=1.4.260"
+  },
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "office",
+        "title": "AI Factory",
+        "icon": "bot",
+        "entry": "panel.html"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "server",
+        "icon": "bot",
+        "text": "AI Factory",
+        "tooltip": "Iniciando o servidor local"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
