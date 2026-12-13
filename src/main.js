@@ -760,7 +760,9 @@ async function loadTeam(workspace) {
       (viaOrca
         ? '<p>Projeto em foco no Orca. Sem acesso à pasta local, use Harness → Fluxo ou Reunir equipe. Os hooks locais não iniciam rodadas neste projeto.</p>'
         : remote
-          ? '<p>Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>' +
+          ? (info.hostId.startsWith('runtime:')
+              ? '<p>O CLI do Orca abre as sessões no servidor pareado. Evite incluir segredos nos pedidos.</p>'
+              : '<p>Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>') +
             (info.canWatch
               ? ''
               : '<p>Para detectar chats, abra o projeto remoto e confira se o CLI do Orca reconhece a pasta e o servidor.</p>')
@@ -864,7 +866,7 @@ function orcaSetup() {
     <p>Se a configuração for um link simbólico, o instalador faz uma cópia de segurança e atualiza o arquivo de destino. O link é mantido.</p>
     <div class="actions"><button class="primary" data-act="installHooks">Instalar hooks</button><button class="outline" data-act="removeHooks">Remover hooks</button></div>
     <p id="hookResult" role="status"></p>
-    <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin lê as respostas dos terminais que abriu. Com a detecção remota habilitada, também consulta os chats do projeto em foco. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
+    <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin lê as respostas das sessões que abriu. Em um servidor pareado, inicia o Codex em um chat pelo CLI do Orca. Evite segredos nos pedidos, pois o texto pode aparecer na lista de processos durante a abertura. Com a detecção remota habilitada, também consulta os chats do projeto em foco. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
     'setup',
   )
   renderSignals()

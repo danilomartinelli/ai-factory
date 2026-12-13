@@ -58,7 +58,10 @@ export function openHarness({ show, title, bridge, escape: esc, onStart }) {
         f.plan.length +
         ' sessões' +
         (f.write ? ', até 3 extras se houver correção' : '') +
-        '. Usa a cota dos agentes selecionados.'
+        '. Usa a cota dos agentes selecionados.' +
+        (team.hostId?.startsWith('runtime:')
+          ? ' O pedido passa pelo CLI do Orca. Evite segredos.'
+          : '')
   }
   function library() {
     const entries =

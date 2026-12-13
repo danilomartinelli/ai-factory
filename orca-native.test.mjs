@@ -48,7 +48,7 @@ async function fixture(t, harness = false, edit = false, remote = false) {
                     path: '/home/projects/ai-factory',
                     project: 'ai-factory',
                     name: 'main',
-                    hostId: 'runtime:cloud',
+                    hostId: remote === 'paired' ? 'runtime:cloud' : 'ssh:cloud',
                   }
                 : { id: 'work1', path, name: 'Teste', hostId: 'local' },
             ],
@@ -360,7 +360,7 @@ test('Um provedor executa todas as funções do pstack em sessões distintas sem
   assert.equal(state.messages[2].target, 'comment-sicko')
 })
 
-test('O projeto remoto em foco aceita a equipe pelo painel e fica fora dos hooks locais', async (t) => {
+test('O projeto SSH em foco aceita a equipe pelo painel e fica fora dos hooks locais', async (t) => {
   const { calls, state, emit, launches, waitFor, outputs, marked, notify, dir } = await fixture(
     t,
     true,
@@ -370,7 +370,7 @@ test('O projeto remoto em foco aceita a equipe pelo painel e fica fora dos hooks
   const info = await calls['office.team']()
   assert.equal(info.workspace, 'work1')
   assert.equal(info.name, 'ai-factory · main')
-  assert.equal(info.hostId, 'runtime:cloud')
+  assert.equal(info.hostId, 'ssh:cloud')
   assert.equal(info.projects, undefined)
   const { routing } = JSON.parse(readFileSync(join(dir, '.factory-session')))
   assert.deepEqual(routing.projects, [])
@@ -756,4 +756,134 @@ test('Monitor de chat não repete pedidos após reconectar ou durante o desligam
   monitor.reset()
   await pending
   assert.deepEqual(prompts, ['primeiro pedido do chat novo', 'após reconexão'])
+})
+
+test(
+  'Pedido no VPS coordena três chats pelo mesmo ambiente sem abrir terminal no Mac',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const { dir, calls, launches, waitFor } = await fixture(t, true, false, 'paired')
+    const log = join(dir, 'sessions.json')
+    writeFileSync(log, '[]')
+    writeFileSync(
+      join(dir, 'orca'),
+      `#!${process.execPath}
+const fs=require('fs')
+const log=${JSON.stringify(log)}
+const sessions=JSON.parse(fs.readFileSync(log))
+const args=process.argv.slice(2)
+const op=args.slice(0,2).join(' ')
+const val=k=>args[args.indexOf(k)+1]
+let result
+if(op==='host list') result={hosts:[]}
+else {
+ if(val('--environment')!=='cloud' || !args.includes('--json')) process.exit(1)
+ if(op!=='agent read' && val('--worktree')!=='id:work1') process.exit(2)
+ if(op==='agent installed') result={agents:[{id:'codex'}]}
+ if(op==='worktree show') result={worktree:{id:'work1',hostId:'local',path:'/home/projects/ai-factory'}}
+ if(op==='agent launch') {
+   if(val('--agent')!=='codex'||val('--surface')!=='chat') process.exit(3)
+   const sessionId = 'owned-'+sessions.length
+   sessions.push({sessionId,prompt:val('--prompt')})
+   fs.writeFileSync(log,JSON.stringify(sessions))
+   result={worktreeId:'work1',outcome:{kind:'structured',sessionId,handle:'structured-agent-session-'+sessionId},prompt:{outcome:'journaled'}}
+ }
+ if(op==='agent read') {
+   const s=sessions.find(x=>x.sessionId===args[2])
+   if(!s)process.exit(4)
+   const id=s.prompt.match(/AFBEGIN([0-9a-f]{16})/)[1]
+   const message=x=>'AFBEGIN'+id+' OK | '+x+' | arquivo src/app.ts AFEND'+id
+   result={orcaSessionId:s.sessionId,agent:'codex',kind:'chat',state:'done',entries:[{kind:'message',role:'user',text:message('ignorar')},{kind:'message',role:'assistant',text:message('etapa '+s.sessionId)}]}
+ }
+}
+console.log(JSON.stringify({result}))
+`,
+      { mode: 0o700 },
+    )
+    process.env.PATH = dir
+    await calls['office.saveTeam']({ workspace: 'work1', agents: ['codex'], harness: true })
+    const goal = '$grill-with-docs Planejar integração de pagamento'
+    await calls['office.meeting']({ action: 'start', workspace: 'work1', goal })
+    const end = await waitFor(
+      (s) => s.messages.length === 3 || s.tasks.some((t) => t.status === 'error'),
+    )
+    assert.equal(launches.length, 0)
+    assert.equal(
+      end.tasks.filter((t) => t.status === 'done').length,
+      3,
+      JSON.stringify(end.messages),
+    )
+    assert.match(end.messages[0].text, /etapa owned-2/)
+    const sessions = JSON.parse(readFileSync(log))
+    assert.equal(sessions.length, 3)
+    assert.ok(sessions.every((x) => x.prompt.includes(goal)))
+    assert.match(sessions[1].prompt, /etapa owned-0/)
+    assert.doesNotMatch(JSON.stringify(end.messages), /ignorar|AFBEGIN/)
+  },
+)
+
+test('O servidor não repete o lançamento incerto, oculta o pedido e valida cada resposta', async () => {
+  const { pairedSession } = await import('./plugin-orca/remote.mjs')
+  const id = '000012341234abcd'
+  const answer = 'AFBEGIN' + id + ' resposta AFEND' + id
+  const controller = new AbortController()
+  const args = {
+    agent: { id: 'codex', name: 'Codex' },
+    prompt: 'pedido privado',
+    id,
+    stop: controller.signal,
+    extract,
+    ownedChats: new Set(),
+    verify: async () => ({ environment: 'server', worktree: 'id:w', worktreeId: 'w' }),
+  }
+  let launches = 0
+  await assert.rejects(
+    pairedSession({
+      ...args,
+      query: async () => {
+        launches++
+        throw Object.assign(Error('pedido privado'), {
+          stdout: JSON.stringify({
+            error: { code: 'permission_denied', message: 'pedido privado' },
+          }),
+        })
+      },
+    }),
+    (error) => /permission_denied/.test(error.office) && !error.office.includes('privado'),
+  )
+  assert.equal(launches, 1)
+  const run = (outcome, response, extra = {}) =>
+    pairedSession({
+      ...args,
+      query: async (command, _, env) => {
+        assert.equal(env, 'server')
+        if (command[1] === 'launch') return { outcome, worktreeId: 'w', ...extra }
+        return response
+      },
+    })
+  const chat = { kind: 'structured', sessionId: 'mine' }
+  await assert.rejects(run(chat, null, { worktreeId: 'other' }), /projeto diferente/)
+  await assert.rejects(
+    run(chat, null, { prompt: { outcome: 'not-delivered' } }),
+    /não entregou/,
+  )
+  await assert.rejects(
+    run(chat, {
+      kind: 'chat',
+      agent: 'codex',
+      orcaSessionId: 'other',
+      entries: [{ role: 'assistant', kind: 'message', text: answer }],
+    }),
+    /identidade/,
+  )
+  assert.ok(args.ownedChats.has('mine'))
+  assert.equal(
+    await run(
+      { kind: 'terminal', handle: 'term_1' },
+      { terminal: { handle: 'term_1', tail: [answer] } },
+    ),
+    'resposta',
+  )
+  controller.abort()
+  await assert.rejects(run(chat, null), { name: 'AbortError' })
 })

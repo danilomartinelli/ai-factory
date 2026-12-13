@@ -1,5 +1,5 @@
 import { runHarness } from './harness.mjs'
-import { chatMonitor } from './remote.mjs'
+import { chatMonitor, pairedSession, failureDetail } from './remote.mjs'
 import { skills, books } from './catalog.mjs'
 // Orca owns the accounts, launch command and permission prompts. Never type in a
 // user's shell or consume the output from a terminal the plugin didn't launch.
@@ -18,13 +18,14 @@ const valid = (id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id
 const label = (id) => labels[known.indexOf(id)] || id
 const selector = (id) =>
   id.startsWith('wt2:') ? 'identity:' + id : /^(identity|folder|id):/.test(id) ? id : 'id:' + id
-async function orcaQuery(args, timeout = 5500, environment = 'local') {
+async function orcaQuery(args, timeout = 5500, environment = 'local', signal) {
   if (environment) args.push('--environment', environment)
   args.push('--json')
   const query = (exe) =>
     run(exe, args, {
       windowsHide: true,
       timeout,
+      signal,
       maxBuffer: 256000,
     })
   const { stdout } = await query('orca').catch((error) => {
@@ -41,6 +42,7 @@ async function orcaQuery(args, timeout = 5500, environment = 'local') {
     )
   })
   const result = JSON.parse(stdout)
+  if (result.ok === false) throw Object.assign(Error('Orca'), { code: result.error?.code })
   return result.result ?? result
 }
 // Orca encodes executionHostId and instanceId separately in a wt2 identity.
@@ -159,13 +161,17 @@ async function focusedLookup(id, lookup) {
   const matches = rows.flat()
   if (matches.length === 1) return matches[0]
 }
-async function remoteChats(team) {
+async function verifiedTarget(team) {
   if (!remoteProject(team)) throw Error('Destino remoto ausente')
   const { environment, worktree } = cliTarget(team.id, team.hostId)
   const row = await worktreeById(team.id, team.hostId)
   const hostId = environment === 'local' ? team.hostId : 'local'
   if (!row?.cliId || row.path !== team.path || row.hostId !== hostId)
     throw Error('Projeto remoto não confirmado')
+  return { environment, worktree, hostId, worktreeId: row.cliId }
+}
+async function remoteChats(team) {
+  const { environment, worktree, hostId, worktreeId } = await verifiedTarget(team)
   const { agents, truncated } = await orcaQuery(
     ['agent', 'list', '--worktree', worktree],
     5500,
@@ -175,7 +181,7 @@ async function remoteChats(team) {
   return agents.filter(
     (a) =>
       a.kind === 'chat' &&
-      a.worktreeId === row.cliId &&
+      a.worktreeId === worktreeId &&
       a.hostId === hostId &&
       typeof a.orcaSessionId === 'string' &&
       /^[a-z0-9-]+$/i.test(a.orcaSessionId) &&
@@ -237,9 +243,12 @@ export function nativeTeam(orca, discover = installed, lookup = worktreeById) {
   // Only objects created for a verified panel request can run without storage.
   const temporary = new WeakSet()
   const authorized = (team) => teams.includes(team) || temporary.has(team)
+  const ownedChats = new Set()
   let checking = false
   const monitor = chatMonitor({
-    list: remoteChats,
+    async list(team) {
+      return (await remoteChats(team)).filter((chat) => !ownedChats.has(chat.orcaSessionId))
+    },
     commands: [...Object.keys(skills), ...books],
     async read(team, id) {
       if ((await focusedId()) !== team.id || !teams.includes(team) || controller.signal.aborted)
@@ -549,6 +558,24 @@ export function nativeTeam(orca, discover = installed, lookup = worktreeById) {
       if (prompt.length > 4096)
         fail('O pedido ultrapassa o limite do Orca. Envie uma tarefa mais curta.')
       const stop = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(240000)])
+      if (team.hostId.startsWith('runtime:')) {
+        // The plugin host starts desktop terminals. A paired server owns its
+        // own sessions, so launch and read there, without retrying on the Mac.
+        return pairedSession({
+          agent,
+          prompt,
+          id,
+          stop,
+          extract,
+          ownedChats,
+          query: orcaQuery,
+          verify: async () => {
+            const target = await verifiedTarget(team)
+            if (!authorized(team)) fail('A equipe mudou. Rodada interrompida.')
+            return target
+          },
+        })
+      }
       let done
       const settled = new Promise((resolve) => {
         done = resolve
@@ -556,6 +583,7 @@ export function nativeTeam(orca, discover = installed, lookup = worktreeById) {
       const reply = new Promise((accept) =>
         pending.set(id, { provider: agent.id, accept, done }),
       )
+      let reading = false
       try {
         stop.throwIfAborted()
         if (!authorized(team)) fail('A equipe mudou. Rodada interrompida.')
@@ -577,6 +605,7 @@ export function nativeTeam(orca, discover = installed, lookup = worktreeById) {
           if (direct) return direct
           const answer = await Promise.race([reply, sleep(350, null, { signal: stop })])
           if (answer) return answer
+          reading = true
           const { lines } = await host.call('terminal.read', { terminalId, maxLines: 200 })
           const parsed = extract(lines.join('\n'), id)
           if (parsed) return parsed
@@ -594,9 +623,12 @@ export function nativeTeam(orca, discover = installed, lookup = worktreeById) {
         fail(
           stop.aborted
             ? 'Tempo esgotado. Verifique a aba de ' + agent.name + ' no Orca.'
-            : 'Não foi possível iniciar ' +
+            : (reading
+                ? 'Não foi possível ler o terminal de '
+                : 'O Orca não abriu o terminal de ') +
                 agent.name +
-                '. Confira login e permissões no Orca.',
+                '. ' +
+                failureDetail(e),
         )
       } finally {
         pending.delete(id)
