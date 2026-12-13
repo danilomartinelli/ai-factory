@@ -173,7 +173,7 @@ test('Orca recusa equipe inválida e interrompe as próximas etapas sem escrever
     calls['office.meeting']({ action: 'start', goal: 'Revisar API', workspace: 'outro' }),
   )
   await calls['office.meeting']({ action: 'start', goal: 'Revisar API', workspace: 'work1' })
-  const s = await waitFor(() => launches.length === 1)
+  const s = await waitFor((state) => launches.length === 1 && state.meeting?.id)
   await calls['office.meeting']({ action: 'finish', id: s.meeting.id })
   outputs.set('owned0', [marked(0, 'Resposta tardia')])
   const end = await waitFor((s) => !s.meeting)
