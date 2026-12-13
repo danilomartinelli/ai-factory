@@ -1,0 +1,6 @@
+{
+  "automatic": true,
+  "waitMs": 1500,
+  "openbot": { "url": "http://127.0.0.1:11434/v1/chat/completions", "model": "seu-modelo-local" },
+  "grok": { "url": "https://api.x.ai/v1/chat/completions", "model": "seu-modelo-grok", "key": "sua-chave-xai" }
+}

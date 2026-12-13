@@ -1,0 +1,53 @@
+# AI Factory 1.3 para Orca Desktop 1.4.260+
+
+## Como usar seus agentes do Orca
+
+1. Extraia o ZIP em uma pasta privada, permanente e com permissão de escrita. Encerre o servidor independente se ele estiver aberto. O plugin inclui o serviço local.
+2. No [Orca da Stably AI](https://github.com/stablyai/orca), abra **Settings → Plugins → Development folders…** e carregue apenas a pasta **plugin-orca**. Se atualizou no mesmo lugar, recarregue a pasta. Confira as permissões e a assinatura do evento de estado dos agentes e habilite o plugin. A porta aparece na barra de status.
+3. Abra o projeto local e o ícone de robô. Em **Integrações → Agentes do Orca**, escolha dois agentes diferentes que já funcionam no seu Orca. Para uma revisão independente, selecione um terceiro em **Revisão e julgamento**. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. A escolha fica salva no Orca. Se a lista estiver incompleta, abra os agentes no projeto e atualize a lista. Use agentes que aceitam um pedido inicial pelo terminal do Orca.
+4. Na primeira instalação ou ao atualizar para 1.3, clique em **Instalar hooks**. Os hooks requerem Node.js 22.12+ no computador. Reabra Codex, Claude Code e Cursor e aprove os hooks solicitados. No Codex CLI, revise os comandos em **/hooks**. O instalador atualiza arquivos no perfil local, com cópia de segurança das configurações existentes. Perfis com pastas personalizadas podem exigir ajuste adicional.
+5. Peça algo no Codex, Claude Code ou Cursor Agent na pasta escolhida. Para testar, peça uma revisão de um módulo pequeno. Acompanhe **Conversas** e **Tarefas → Delegadas**. A reunião começa sozinha mesmo com o painel fechado. Em **Reunir equipe**, também é possível enviar um objetivo manual para o projeto ativo.
+
+Não é preciso criar chaves de API ou preencher team.local.json. A equipe usa as credenciais, permissões e cotas dos agentes iniciados pelo Orca. Cada pedido elegível pode gerar de duas a sete sessões novas no mesmo projeto, que podem ter custo. Conversas já abertas não recebem comandos do plugin. O histórico anterior delas não é compartilhado.
+
+## Como funciona o harness
+
+A versão 1.3 ativa o harness por padrão, inclusive em equipes salvas na 1.2. Confira as preferências de edição antes do primeiro pedido. Para voltar ao fluxo simples de três sessões, desmarque **Harness pstack** e clique em **Salvar equipe**. O plugin inicia o serviço com o Orca e usa a API agent.launch para criar sessões temporárias com instruções por função. Os perfis não alteram a lista de agentes instalados nem a configuração global de outros projetos.
+
+1. O roteador local escolhe um dos 22 playbooks pelo texto do pedido. O coordenador define objetivo, critério de aceite e atribuição. É possível consultar o plano em **Harness → Fluxo** e pesquisar o catálogo em **Skills** e **Playbooks**. Selecionar uma entrada só prepara o pedido. Se o aplicativo de origem interceptar um comando, envie-o pelo botão **Executar no Orca**.
+2. O executor recebe o perfil **poteto-agent**, o pedido original e a atribuição. Cada sessão recebe o caminho de worker.md e instruções para ler o contrato local, poteto-mode, o playbook e as skills aplicáveis. As regras pedem uma reprodução para bugs e uma medição inicial para problemas de desempenho. Se o agente não puder ler a pasta do plugin, deve indicar bloqueio. O plugin não instala as skills em outras ferramentas.
+3. Por padrão, a equipe trabalha em leitura. **Permitir edições pedidas pelo usuário** habilita alterações do executor em fluxos de implementação, com escopo limitado pelo pedido. Após a escrita, o perfil **comment-sicko** inspeciona o diff e relata problemas sem alterar arquivos. O verificador avalia o resultado em uma nova sessão. A coordenação assume a revisão se você não selecionar o terceiro agente.
+4. A aprovação exige um resultado e um campo de evidência. Uma reprovação com edição habilitada permite uma única tentativa de correção seguida de auditoria e nova verificação. Um bloqueio interrompe a rodada. O plugin verifica o formato da resposta. A exatidão da evidência depende dos agentes e da revisão.
+5. Consulte **Tarefas → Delegadas** para ver o playbook, cada etapa, seu responsável e o resultado. A síntese pode voltar à sessão original via hook no mesmo turno, na próxima chamada de ferramenta compatível. No Cursor isso depende de postToolUse. Se o turno terminar antes, consulte o painel.
+
+### Pedidos para experimentar
+
+- `Investigue por que o checkout recusa um cupom válido` inicia a análise em leitura.
+- `/bug-fix Corrija o erro no cálculo do cupom e repita o teste` pede uma implementação se a edição estiver habilitada.
+- `/interrogate Revise o fluxo de login e tente reproduzir falhas` pede dois pareceres independentes em paralelo e um julgamento. **arena** compara propostas textuais e **swarm** distribui áreas de análise. Esses três painéis usam somente leitura e compartilham o projeto. Não criam worktrees independentes.
+- `/no-comments Revise os comentários no diff atual` chama o auditor e a coordenação.
+- Também são aceitos nomes de skills como `/pstack:architect` e `$tdd`. A escolha automática é heurística. Para fixar um playbook, use seu nome com barra.
+
+### Regras de execução
+
+Leitura é uma instrução aos agentes. As permissões efetivas continuam sendo as do Orca e dos provedores. Quando o Git está disponível e há um commit, o plugin compara HEAD, status e diff antes e depois das etapas de leitura. Uma mudança detectada interrompe a rodada para conferência, sem atribuir autoria nem reverter arquivos. A checagem pode ficar indisponível, por exemplo em diffs grandes. Ela não cobre o conteúdo de arquivos ignorados ou ainda sem rastreamento. Evite edições simultâneas pelo aplicativo original e pela equipe.
+
+O fluxo não automatiza commits, publicação de PRs, merge, deploy, remoção de dados ou mensagens externas. Os playbooks correspondentes geram análises e propostas. A integração implementa a coordenação no próprio plugin e não depende do instalador comunitário, de worker-start ou de serviços exclusivos do Cursor. Os dois perfis, 60 skills originais do pstack com 24 princípios, 22 playbooks e seis skills complementares vêm das [fontes originais MIT](pstack/NOTICE.md). Consulte as [regras locais](pstack/docs/harness/ai-factory.md) e as revisões e hashes em [sources.json](pstack/sources.json). O build confere a integridade dos originais.
+
+As abas abertas pelo plugin permanecem disponíveis para inspeção. Resolva autorizações ou logins pendentes nelas. **Parar delegação** interrompe os próximos repasses. Para interromper uma tarefa já enviada, use a aba do agente.
+
+## Escopo, acesso e limites
+
+O worker roda com as permissões da conta local. O plugin usa workspace:read e agent:read para identificar o projeto e os agentes visíveis. Consulta os IDs instalados pelo comando oficial `orca agent installed` quando disponível. Se o comando não estiver no PATH do Orca, usa os agentes abertos e as escolhas salvas. O acesso storage:own guarda a seleção por projeto. agent:launch abre novas sessões de terminal dos agentes escolhidos. O evento agent.status.changed indica o fim de uma sessão e terminal:read permite ler a saída. O código consulta somente os IDs de terminal que recebeu dessas aberturas e extrai respostas delimitadas por identificadores únicos. Os hooks Stop de Codex e Claude também podem entregar a resposta identificada. O plugin não envia teclas aos terminais nem copia tokens de autenticação.
+
+A pasta informada pelo hook precisa pertencer ao projeto local escolhido. O pedido é encaminhado mesmo quando enviado de fora da interface do Orca nessa pasta. Se houver outro projeto do Orca dentro dela, o mais específico prevalece. Ambientes SSH, WSL remotos, conversas de navegador e aplicativos sem hooks não são fontes de pedidos automáticos. O limite desta versão é de 2.100 caracteres por pedido para acomodar as instruções e os repasses no limite de 4.096 caracteres do Orca. Caminhos longos ou muitas referências podem reduzir esse limite. Repasses longos podem ser abreviados. Cada resposta tem até quatro minutos. Falhas ou saídas sem identificação ficam registradas nas tarefas. Nunca são substituídas por respostas simuladas.
+
+O serviço escuta em 127.0.0.1 e grava a sessão privada em **ai-factory/.factory-session**. Ele inicia junto com o Orca, escolhe outra porta se a 3000 estiver em uso e termina com o plugin. Se um serviço independente da mesma versão estiver aberto na mesma pasta, o plugin o preserva. Para usar a equipe nativa, encerre esse serviço e aguarde alguns segundos para o plugin assumir.
+
+Com equipes nativas salvas, o envio automático usa apenas os projetos habilitados. **Desativar equipe** remove a seleção do projeto. Ao remover a última equipe, volta a valer o modo anterior (regras locais por padrão ou a configuração prévia de team.local.json, se houver). Esse arquivo é opcional e pode conter chaves privadas. As mensagens e os resultados ficam em memória até a reinicialização do serviço. Os agentes e o Orca podem manter seus próprios históricos.
+
+## Remoção e desenvolvimento
+
+Em **Integrações**, desative a equipe e clique em **Remover hooks** antes de remover a pasta de desenvolvimento no Orca. Reabra os aplicativos. A remoção dos hooks também afeta a edição independente do painel.
+
+Para recompilar, execute `npm ci` e `npm run build` na pasta superior. Edite as fontes originais, pois pack-orca.mjs gera runtime e panel.html. Consulte a [API oficial de plugins](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md).

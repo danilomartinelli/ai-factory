@@ -1,0 +1,6 @@
+.factory-session
+node_modules/
+dist/
+*.log
+.env*
+team.local.json
