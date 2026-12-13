@@ -3,7 +3,18 @@ import assert from 'node:assert/strict'
 import { edit } from './hooks.mjs'
 import { monitor } from './server.mjs'
 import { createServer } from 'node:http'
-import { mkdtempSync, rmSync, copyFileSync, writeFileSync, readFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  symlinkSync,
+  readlinkSync,
+  readdirSync,
+  unlinkSync,
+  mkdtempSync,
+  rmSync,
+  copyFileSync,
+  writeFileSync,
+  readFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -14,7 +25,10 @@ test('Instalar duas vezes e remover preserva os hooks de terceiros', () => {
     const config =
       provider === 'cursor'
         ? { version: 1, hooks: { stop: [{ command: 'existing' }] } }
-        : { custom: 'test', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'existing' }] }] } }
+        : {
+            custom: 'test',
+            hooks: { Stop: [{ hooks: [{ type: 'command', command: 'existing' }] }] },
+          }
     const original = structuredClone(config)
     edit(config, provider, true)
     const installed = structuredClone(config)
@@ -40,9 +54,13 @@ test('Instalador, sessões paralelas, privacidade, encerramento e painel offline
     AI_FACTORY_MANUAL: '',
   }
   const install = (action) =>
-    execFileSync(process.execPath, [fileURLToPath(new URL('./hooks.mjs', import.meta.url)), action], {
-      env,
-    })
+    execFileSync(
+      process.execPath,
+      [fileURLToPath(new URL('./hooks.mjs', import.meta.url)), action],
+      {
+        env,
+      },
+    )
   install('install')
   const cursor = join(root, '.cursor', 'hooks.json')
   const readCursor = () => JSON.parse(readFileSync(cursor, 'utf8'))
@@ -107,3 +125,54 @@ test('Instalador, sessões paralelas, privacidade, encerramento e painel offline
   await new Promise((resolve) => server.close(resolve))
   assert.deepEqual(await emit('cursor', 'beforeSubmitPrompt'), { continue: true })
 })
+
+test(
+  'Links de Codex e Claude continuam no lugar ao instalar, repetir e remover',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const home = mkdtempSync(join(tmpdir(), 'perfil com links-'))
+    t.after(() => rmSync(home, { recursive: true, force: true }))
+    const codex = join(home, '.codex')
+    const claude = join(home, '.claude')
+    const dotfiles = join(home, 'dotfiles')
+    for (const dir of [codex, claude, dotfiles]) mkdirSync(dir)
+    const env = { ...process.env, HOME: home, CODEX_HOME: codex, CLAUDE_CONFIG_DIR: claude }
+    const run = (action) =>
+      execFileSync(
+        process.execPath,
+        [fileURLToPath(new URL('./hooks.mjs', import.meta.url)), action, 'codex', 'claude'],
+        { env, stdio: 'pipe' },
+      )
+    const previous = { extra: true, hooks: { Stop: [{ hooks: [{ command: 'original' }] }] } }
+    const files = [
+      [join(codex, 'hooks.json'), '../dotfiles/codex.json'],
+      [join(claude, 'settings.json'), join(dotfiles, 'claude.json')],
+    ]
+    for (const [entry, target] of files) {
+      symlinkSync(target, entry)
+      writeFileSync(entry, JSON.stringify(previous))
+    }
+    run('install')
+    assert.equal(run('install').toString().includes('já atualizada'), true)
+    for (const [entry, target] of files) {
+      assert.equal(readlinkSync(entry), target)
+      assert.equal(JSON.parse(readFileSync(entry)).hooks.Stop.length, 2)
+    }
+    const backups = readdirSync(dotfiles).filter((x) => x.endsWith('.bak'))
+    assert.equal(backups.length, 2)
+    for (const backup of backups)
+      assert.deepEqual(JSON.parse(readFileSync(join(dotfiles, backup))), previous)
+    run('remove')
+    for (const [entry, target] of files) {
+      assert.equal(readlinkSync(entry), target)
+      assert.deepEqual(JSON.parse(readFileSync(entry)), previous)
+    }
+    unlinkSync(files[0][0])
+    symlinkSync('ausente', files[0][0])
+    assert.throws(() => run('install'), /link está quebrado/)
+    assert.equal(readlinkSync(files[0][0]), 'ausente')
+    unlinkSync(files[0][0])
+    symlinkSync(dotfiles, files[0][0])
+    assert.throws(() => run('install'), /arquivo comum/)
+  },
+)

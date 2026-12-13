@@ -345,7 +345,7 @@ async function meet() {
   show(
     ic(Users) + 'Reunir equipe',
     `
- <p>2º andar · Sala de estratégia</p>
+ <p>${native?.execution ? esc(native.name) + ' · ' + esc(native.execution) : '2º andar · Sala de estratégia'}</p>
  <div class="roster">${native ? (native.harness ? stations.slice(0, 4).map((role) => roles[role]) : native.selected).map((id) => '<span>' + esc(id) + '</span>').join('') : members.map((i) => `<span>${logo(i)}${names[i]}</span>`).join('')}</div>
  <form><label for="goal">Objetivo da reunião</label><textarea id="goal" required maxlength="180" rows="2">Planejar a próxima entrega do painel</textarea>
  <p>${native ? 'Os agentes usarão as contas e permissões do Orca. A rodada consome cota e pode gerar custos.' : live ? 'O objetivo e as falas serão enviados aos modelos configurados. Esta rodada pode gerar custos. Nenhum arquivo será alterado.' : 'Os agentes vão simular uma conversa e dividir o objetivo em seis tarefas.'}</p>
@@ -686,8 +686,12 @@ async function loadTeam(workspace) {
       return
     }
     const remote = info.hostId && info.hostId !== 'local'
+    const viaOrca = info.hostId === 'orca'
+    $('#hookLocation').textContent = info.hooksMachine
+      ? 'Instalação dos hooks · ' + info.hooksMachine
+      : ''
     $('#hookHelp').textContent = remote
-      ? 'Os hooks instalados neste computador só detectam pedidos locais. Para este projeto remoto, use Harness → Fluxo ou Reunir equipe.'
+      ? 'Os hooks instalados neste computador só detectam pedidos locais. Para este projeto, use Harness → Fluxo ou Reunir equipe.'
       : 'Para detectar pedidos locais, instale os hooks de Codex, Claude Code e Cursor. Isso atualiza as configurações dos três aplicativos e requer Node.js 22.12+.'
     const selected = info.selected.length ? info.selected : info.agents.slice(0, 2)
     const opts = (i) =>
@@ -700,12 +704,17 @@ async function loadTeam(workspace) {
     box.innerHTML =
       picker +
       `<div class="teamTitle"><b>${esc(info.name)}</b><span>${info.selected.length ? 'Ativa' : 'Inativa'}</span></div>` +
+      (info.execution
+        ? `<p class="projectPath"><b>Execução</b> · ${esc(info.execution)}</p>`
+        : '') +
       (info.path
-        ? `<p class="projectPath">${remote ? 'Remoto' : 'Local'} · ${esc(info.path)}</p>`
+        ? `<p class="projectPath">${viaOrca ? 'Via Orca' : remote ? 'Remoto' : 'Local'} · ${esc(info.path)}</p>`
         : '') +
-      (remote
-        ? '<p>Inicie pelo painel. Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>'
-        : '') +
+      (viaOrca
+        ? '<p>Projeto em foco no Orca. Sem acesso à pasta local, use Harness → Fluxo ou Reunir equipe. Os hooks locais não iniciam rodadas neste projeto.</p>'
+        : remote
+          ? '<p>Inicie pelo painel. Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>'
+          : '') +
       (info.discoveryFailed
         ? '<p>Não foi possível listar os provedores instalados neste projeto. Abra o provedor no projeto e atualize a lista.</p>'
         : '') +
@@ -783,7 +792,9 @@ function orcaSetup() {
     <div id="signals"></div>
     ${!live ? '<div class="actions"><button class="outline" data-act="watch">Ir para Ao vivo</button></div>' : ''}
     <h3>Detecção de pedidos</h3>
+    <p id="hookLocation" class="projectPath"></p>
     <p id="hookHelp">Os hooks detectam pedidos nos projetos locais de Codex, Claude Code e Cursor. A instalação atualiza os três aplicativos e requer Node.js 22.12+.</p>
+    <p>Se a configuração for um link simbólico, o instalador faz uma cópia de segurança e atualiza o arquivo de destino. O link é mantido.</p>
     <div class="actions"><button class="primary" data-act="installHooks">Instalar hooks</button><button class="outline" data-act="removeHooks">Remover hooks</button></div>
     <p id="hookResult" role="status"></p>
     <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin só lê a saída das sessões que ele abriu. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
@@ -800,12 +811,20 @@ async function updateHooks(action) {
   if (!bridge || !result) return
   const buttons = modal.querySelectorAll('button[data-act$="Hooks"]')
   buttons.forEach((b) => (b.disabled = true))
+  result.style.color = ''
   result.textContent = 'Atualizando configurações…'
   try {
     const response = await bridge.request('office.hooks', { action })
-    result.textContent = response.text
-    result.style.color = response.ok ? '#b1f866' : '#ff9477'
+    result.textContent = response.success ?? response.text
+    result.style.color = '#b1f866'
+    for (const message of response.failures || []) {
+      const line = document.createElement('span')
+      line.className = 'err'
+      line.textContent = (result.textContent ? '\n' : '') + message
+      result.append(line)
+    }
   } catch {
+    result.style.color = '#ff9477'
     result.textContent = 'Não foi possível acessar o plugin. Confira se ele está habilitado.'
   } finally {
     buttons.forEach((b) => (b.disabled = false))

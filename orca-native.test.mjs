@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync, cpSync, readFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, cpSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -300,10 +300,10 @@ test('Painel sem foco exclui bots da lista e revalida a seleção', async (t) =>
   focused = { workspaceId: 'um' }
   await assert.rejects(api.manual('teste', 'dois'))
   await assert.rejects(api.save(team))
-  focused = { workspaceId: 'ausente', displayName: 'ai-factory' }
+  focused = { workspaceId: 'bot', displayName: 'Standup' }
   const missing = await api.choices()
   assert.equal(missing.workspace, undefined)
-  assert.match(missing.error, /ai-factory/)
+  assert.match(missing.error, /bot/)
   focused = null
   workspaces.shift()
   workspaces.shift()
@@ -374,3 +374,112 @@ test('O projeto remoto em foco aceita a equipe pelo painel e fica fora dos hooks
     end.tasks.filter((t) => t.delegated).every((t) => t.audit === 'Git remoto não inspecionado'),
   )
 })
+
+test('Projeto em foco fora da lista mantém o ID durante escolha, ativação e execução', async () => {
+  const id = 'identity:wt2:runtime:123'
+  let focus = id
+  let rows = [{ id: 'outra', name: 'main', project: 'outra', path: tmpdir(), hostId: 'local' }]
+  let found
+  const api = nativeTeam(
+    {
+      host: {
+        has: () => true,
+        async call(method, input) {
+          if (method === 'workspace.readContext') return { workspaceId: focus, displayName: 'main' }
+          if (method === 'workspace.list') return { workspaces: rows }
+          if (method === 'agents.list') return { agents: [{ agent: 'codex' }] }
+          if (method === 'storage.set') return { ok: true }
+          throw Error(method)
+        },
+      },
+    },
+    async () => [],
+    async (requested) => {
+      assert.equal(requested, id)
+      return found
+    },
+  )
+  const info = await api.choices()
+  assert.equal(info.workspace, id)
+  assert.equal(info.hostId, 'orca')
+  assert.equal(info.path, '')
+  assert.deepEqual(info.agents, ['codex'])
+  await api.save({ workspace: id, agents: ['codex'] })
+  assert.deepEqual(api.paths, [])
+  api.submit = (_, cwd, team) => api.resolve(cwd, team)
+  assert.equal((await api.manual('teste', id)).team.id, id)
+  await assert.rejects(api.resolve(tmpdir()))
+  focus = 'outra'
+  await assert.rejects(api.manual('teste', id))
+  focus = id
+  found = {
+    id,
+    name: 'main',
+    project: 'ai-factory',
+    path: '/home/projects/ai-factory',
+    hostId: 'runtime:cloud',
+  }
+  assert.equal((await api.choices()).name, 'ai-factory · main')
+  rows = [{ ...found, hostId: 'local', path: join(tmpdir(), 'inacessivel-' + Date.now()) }]
+  const detached = await api.choices()
+  assert.equal(detached.workspace, id)
+  assert.equal(detached.hostId, 'orca')
+  assert.equal(detached.name, 'ai-factory · main')
+  rows = []
+  found = { id, name: 'main', project: 'ai-factory', hostId: 'local', path: tmpdir() }
+  await api.save({ workspace: id, agents: ['codex'] })
+  assert.equal((await api.resolve(tmpdir())).team.id, id)
+  found = null
+  await assert.rejects(api.resolve(tmpdir()))
+})
+
+test(
+  'A identidade do servidor pareado distingue o VPS do Mac mesmo com caminho coincidente',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'orca-paired-'))
+    t.after(() => rmSync(dir, { force: true, recursive: true }))
+    const id = 'identity:wt2:runtime%3Avps-123:instance-42'
+    const original = process.env.PATH
+    t.after(() => {
+      process.env.PATH = original
+    })
+    const cli = join(dir, 'orca')
+    writeFileSync(
+      cli,
+      `#!${process.execPath}
+const args=process.argv.slice(2)
+const op=args.slice(0,2).join(' ')
+if (op === 'host list') {
+  console.log(JSON.stringify({hosts:[{kind:'environment',id:'vps-123',name:'Meu VPS'}]}))
+} else {
+  if(args[args.indexOf('--environment')+1]!=='vps-123' || args[args.indexOf('--worktree')+1]!=='identity:wt2:local:instance-42') process.exit(1)
+  console.log(JSON.stringify(op==='worktree show' ? {worktree:{identity:{key:'wt2:local:instance-42'},hostId:'local',path:${JSON.stringify(dir)},displayName:'main'}} : {agents:[{id:'codex'}]}))
+}
+`,
+      { mode: 0o700 },
+    )
+    process.env.PATH = dir
+    let stored
+    const api = nativeTeam({
+      host: {
+        has: () => true,
+        async call(method, params) {
+          if (method === 'workspace.readContext') return { workspaceId: id, displayName: 'main' }
+          if (method === 'workspace.list') return { workspaces: [] }
+          if (method === 'agents.list') return { agents: [] }
+          if (method === 'storage.set') stored = params.value
+        },
+      },
+    })
+    const info = await api.choices()
+    assert.equal(info.execution, 'Servidor Orca · Meu VPS')
+    assert.equal(info.hostId, 'runtime:vps-123')
+    assert.equal(info.path, dir)
+    assert.deepEqual(info.agents, ['codex'])
+    await api.save({ workspace: id, agents: info.agents })
+    assert.deepEqual(api.paths, [])
+    assert.equal(stored[0].id, id)
+    await assert.rejects(api.resolve(dir))
+  },
+)

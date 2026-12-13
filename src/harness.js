@@ -43,6 +43,7 @@ export function openHarness({ show, title, bridge, escape: esc, execute }) {
     if (team?.selected?.length && team.harness)
       hint.textContent =
         team.name +
+        (team.execution ? ' · ' + team.execution : '') +
         ' · ' +
         f.plan.length +
         ' sessões' +

@@ -4,7 +4,7 @@ Escritório virtual em Three.js. O painel local abre no modo **Ao vivo** e receb
 
 ## Instalar no Orca Desktop
 
-O [plugin 1.3.2](plugin-orca/README.md) usa os agentes do Orca Desktop 1.4.260+. Em versões com instalação via Git, use a [URL da branch plugin](https://github.com/danilomartinelli/ai-factory/tree/plugin) ou execute no terminal do computador onde o Orca está instalado.
+O [plugin 1.3.3](plugin-orca/README.md) usa os agentes do Orca Desktop 1.4.260+. Em versões com instalação via Git, use a [URL da branch plugin](https://github.com/danilomartinelli/ai-factory/tree/plugin) ou execute no terminal do computador onde o Orca está instalado.
 
 ```sh
 orca plugin install danilomartinelli/ai-factory@plugin
@@ -16,7 +16,7 @@ Se estiver migrando da pasta de desenvolvimento, remova os hooks antigos em **In
 
 Para desenvolvimento ou instalação por ZIP, habilite a subpasta **plugin-orca** em **Settings → Plugins → Development folders…**.
 
-Em **Integrações → Agentes do Orca**, confira o projeto em foco e escolha de um a três provedores. Com apenas um, o pstack abre sessões separadas para cada função. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. Teste em **Harness → Fluxo**. Em projetos remotos, inicie as rodadas pelo painel. Para detectar pedidos automaticamente em projetos locais, instale ou atualize os hooks pelo botão **Instalar hooks** com Node.js 22.12+ disponível. Reabra os aplicativos e revise as permissões. No Codex CLI, confira **/hooks**. O serviço inicia com o Orca. As sessões usam suas contas do Orca, sem chaves adicionais.
+Em **Integrações → Agentes do Orca**, confira o projeto em foco, a máquina em **Execução** e escolha de um a três provedores. Com apenas um, o pstack abre sessões separadas para cada função. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. Teste em **Harness → Fluxo**. Em projetos remotos, inicie as rodadas pelo painel. Para detectar pedidos automaticamente em projetos locais, instale ou atualize os hooks pelo botão **Instalar hooks** com Node.js 22.12+ disponível. Reabra os aplicativos e revise as permissões. No Codex CLI, confira **/hooks**. O serviço inicia com o Orca. As sessões usam suas contas do Orca, sem chaves adicionais.
 
 ## Harness integrado
 
