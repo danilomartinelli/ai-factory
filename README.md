@@ -2,11 +2,21 @@
 
 Escritório virtual em Three.js. O painel local abre no modo **Ao vivo** e recebe eventos de Codex, Claude Code e Cursor Agent por hooks oficiais dos aplicativos. Os agentes continuam sendo usados normalmente. Você pode selecionar Simulação no menu para criar tarefas fictícias.
 
-## Orca Desktop sem terminal nem API separada
+## Instalar no Orca Desktop
 
-O [plugin 1.3](plugin-orca/README.md) usa os agentes do Orca Desktop 1.4.260+. Extraia o ZIP e habilite a subpasta **plugin-orca** em **Settings → Plugins → Development folders…**. Encerre o servidor independente para o plugin gerenciar o serviço automaticamente.
+O [plugin 1.3.1](plugin-orca/README.md) usa os agentes do Orca Desktop 1.4.260+. Em versões com instalação via Git, use a [URL da branch plugin](https://github.com/danilomartinelli/ai-factory/tree/plugin) ou execute no terminal do computador onde o Orca está instalado.
 
-Em **Integrações → Agentes do Orca**, escolha dois agentes do projeto e, se quiser, um terceiro para revisão. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. Instale ou atualize os hooks pelo botão **Instalar hooks** com Node.js 22.12+ disponível. Reabra os aplicativos e revise as permissões. No Codex CLI, confira **/hooks**. O serviço inicia com o Orca. As sessões usam suas contas do Orca, sem chaves adicionais.
+```sh
+orca plugin install danilomartinelli/ai-factory@plugin
+```
+
+Confira as permissões e execute o comando com `--approve` que o Orca apresentar. Para atualizar, use `orca plugin update danilomartinelli.ai-factory`.
+
+Se estiver migrando da pasta de desenvolvimento, remova os hooks antigos em **Integrações**, desative a cópia local e encerre o servidor independente antes de instalar. O Orca registra a instalação do GitHub com outro identificador. Selecione a equipe novamente.
+
+Para desenvolvimento ou instalação por ZIP, habilite a subpasta **plugin-orca** em **Settings → Plugins → Development folders…**.
+
+Em **Integrações → Agentes do Orca**, confira o projeto local e escolha de um a três provedores. Com apenas um, o pstack abre sessões separadas para cada função. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. Teste em **Harness → Fluxo**. Para detectar pedidos automaticamente, instale ou atualize os hooks pelo botão **Instalar hooks** com Node.js 22.12+ disponível. Reabra os aplicativos e revise as permissões. No Codex CLI, confira **/hooks**. O serviço inicia com o Orca. As sessões usam suas contas do Orca, sem chaves adicionais.
 
 ## Harness integrado
 
@@ -118,3 +128,8 @@ Os provedores válidos são codex, claude, cursor e gemini. Eventos intermediár
 ## Desenvolvimento
 
 Para editar o projeto, instale as dependências com npm ci. Use npm test para testar o instalador, eventos e simulação. npm run dev abre o Vite para edição da cena e da simulação. Para usar o conector e testar o download, rode npm run build e npm start. Os arquivos da cena e do painel ficam em src. As marcas dos provedores são exibidas para identificação, a partir de @lobehub/icons-static-svg. Ícones Lucide e fontes Inter e Space Grotesk via Fontsource.
+
+
+## Publicação do plugin
+
+A cada push na `main`, o [workflow de publicação](.github/workflows/publish-plugin.yml) compila o projeto e roda os testes. Se tudo passar e o conteúdo mudar, ele publica a pasta `plugin-orca` na raiz da branch `plugin`. Edite a `main` para que as mudanças entrem na próxima publicação. Também é possível rodar o workflow pela aba Actions.
