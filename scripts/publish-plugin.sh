@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Publish only the tested remote main. Leave the caller's index and working tree alone.
 set -euo pipefail
-remote=$(git remote get-url origin)
-push_url=$(git remote get-url --push origin)
+repo=$(git rev-parse --show-toplevel)
+git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-
-git clone --quiet --no-tags --branch main "$remote" "$tmp"
-cd "$tmp"
-git remote set-url --push origin "$push_url"
+trap 'git -C "$repo" worktree remove --force "$tmp/build" && rmdir "$tmp"' EXIT
+git worktree add --detach "$tmp/build" origin/main
+cd "$tmp/build"
 source_commit=$(git rev-parse HEAD)
 npm ci
 npm run build
@@ -22,7 +20,7 @@ fi
 
 git add -- plugin-orca
 tree=$(git write-tree --prefix=plugin-orca/)
-git fetch --no-tags origin
+git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
 if [[ $(git rev-parse origin/main) != "$source_commit" ]]; then
   echo 'A main mudou durante os testes. Execute novamente.' >&2
   exit 1
