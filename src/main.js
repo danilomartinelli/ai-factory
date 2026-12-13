@@ -229,7 +229,8 @@ function displayTeam() {
   const list = state.messages || []
   const speech = list.find(
     (m) =>
-      present.includes(m.agent) && (live ? Date.now() - m.time < 8500 : state.clock - m.at < 9.8),
+      present.includes(m.agent) &&
+      (live ? Date.now() - m.time < 8500 : state.clock - m.at < 9.8),
   )
   labels.forEach((tag, i) => {
     const b = tag.querySelector('.speech')
@@ -324,14 +325,14 @@ async function meet() {
   }
   let native
   if (live && bridge && state.service?.managed) {
-    if (state.automation?.mode !== 'orca' && !state.members?.length) return setup()
+    if (state.automation?.mode !== 'orca' && !state.members?.length) return commands.harness()
     if (state.automation?.mode === 'orca') {
       try {
         native = await bridge.request('office.team', {})
       } catch {
         return setup()
       }
-      if (!native.selected?.length) return setup()
+      if (!native.selected?.length) return commands.harness()
     }
   }
   if (live && !native && (!local || !connected || !(state.members?.length >= 2))) {
@@ -508,6 +509,7 @@ function refresh() {
   )
   if (modalPage === 'setup') renderSignals()
   if (modalPage === 'tasks') renderTasks()
+  if (modalPage === 'round') renderRound()
   if (modalPage === 'bot') renderDetail()
 }
 function show(title, body, page = '') {
@@ -582,6 +584,39 @@ function renderTasks() {
   )
   $('#tasks').innerHTML = list.map(taskCard).join('') || '<p>Nenhuma tarefa nesta lista.</p>'
 }
+function renderRound() {
+  const box = $('#roundTasks')
+  const steps = state.tasks.filter((t) => t.parent === box.dataset.job).reverse()
+  const running = steps.find((t) => t.status === 'running')
+  const error = steps.find((t) => t.status === 'error')
+  $('#roundStatus').textContent = !connected
+    ? 'Aguardando conexão com o Orca…'
+    : running
+      ? 'Em andamento · ' + (running.actor || running.title)
+      : error
+        ? error.result || 'A rodada falhou. Confira as etapas abaixo.'
+        : !steps.length
+          ? 'Pedido recebido. Aguardando as etapas no Orca…'
+          : steps.some((t) => t.status === 'cancel')
+            ? 'Rodada interrompida.'
+            : steps.every((t) => t.status === 'done')
+              ? 'Rodada concluída.'
+              : 'Preparando a próxima etapa…'
+  box.innerHTML = steps.map(taskCard).join('')
+}
+function followRound(id) {
+  if (!live) setMode(true)
+  feedMode = 'chat'
+  renderFeed()
+  show(
+    ic(Workflow) + 'Harness · pstack',
+    '<p id="roundStatus" role="status"></p><div class="actions"><button class="outline" data-act="close">Ver escritório</button><button class="outline" data-act="harness">Voltar ao fluxo</button></div><div id="roundTasks" data-job="' +
+      esc(id) +
+      '"></div>',
+    'round',
+  )
+  renderRound()
+}
 function tasks() {
   show(
     ic(ListTodo) + 'Tarefas',
@@ -612,19 +647,25 @@ function newTask(i) {
     modal.close()
     refresh()
     if (id < 3) return
-    toast(queue ? 'Tarefa adicionada à fila de ' + names[id] : 'Tarefa atribuída a ' + names[id])
+    toast(
+      queue ? 'Tarefa adicionada à fila de ' + names[id] : 'Tarefa atribuída a ' + names[id],
+    )
   }
 }
 function renderSignals() {
   const el = $('#signals')
   if (!el) return
+  const detection = $('#chatDetection')
+  if (detection && live) detection.textContent = state.roster?.detection || ''
   const server = $('#serverInfo')
   if (server) {
     const localServer = state.service
     server.textContent = !live
       ? 'Volte ao modo Ao vivo para ver o servidor.'
       : localServer?.port
-        ? (localServer.managed ? 'Servidor iniciado pelo Orca' : 'Servidor existente conectado') +
+        ? (localServer.managed
+            ? 'Servidor iniciado pelo Orca'
+            : 'Servidor existente conectado') +
           ' · 127.0.0.1:' +
           localServer.port
         : state.nativeOnly
@@ -634,12 +675,15 @@ function renderSignals() {
   $('#automationInfo').textContent = state.nativeOnly
     ? 'Orca conectado · serviço local ausente'
     : live && state.automation
-      ? 'Delegação · ' + (state.automation.harness ? 'pstack' : modeLabel[state.automation.mode])
+      ? 'Delegação · ' +
+        (state.automation.harness ? 'pstack' : modeLabel[state.automation.mode])
       : 'Delegação automática'
   el.innerHTML = names
     .slice(0, 3)
     .map((name, i) => {
       const seen = live && connected && state.seen?.[i]
+      const remoteChat =
+        live && connected && state.roster?.chatProviders?.includes(name.toLowerCase())
       const session =
         live &&
         connected &&
@@ -648,24 +692,26 @@ function renderSignals() {
         ? session.status === 'waiting'
           ? 'Orca aguarda resposta'
           : 'Ativo no Orca'
-        : state.nativeOnly
-          ? 'Sem serviço local'
-          : !local
-            ? 'Hook local'
-            : !live
-              ? 'Simulação'
-              : !connected
-                ? 'Sem conexão'
-                : !seen
-                  ? 'Aguardando evento'
-                  : state.tasks.some((t) => t.agent === i && t.auto && t.status === 'running')
-                    ? 'Trabalhando'
-                    : 'Último sinal às ' + new Date(seen).toLocaleTimeString('pt-BR')
-      return `<div class="signal">${logo(i)}<b>${['Codex', 'Claude Code', 'Cursor Agent'][i]}</b><span class="status ${seen || session ? 'busy' : 'idle'}"><span class="dot"></span>${text}</span></div>`
+        : remoteChat
+          ? 'Chat remoto detectado'
+          : state.nativeOnly
+            ? 'Sem serviço local'
+            : !local
+              ? 'Hook local'
+              : !live
+                ? 'Simulação'
+                : !connected
+                  ? 'Sem conexão'
+                  : !seen
+                    ? 'Aguardando evento'
+                    : state.tasks.some((t) => t.agent === i && t.auto && t.status === 'running')
+                      ? 'Trabalhando'
+                      : 'Último sinal às ' + new Date(seen).toLocaleTimeString('pt-BR')
+      return `<div class="signal">${logo(i)}<b>${['Codex', 'Claude Code', 'Cursor Agent'][i]}</b><span class="status ${seen || session || remoteChat ? 'busy' : 'idle'}"><span class="dot"></span>${text}</span></div>`
     })
     .join('')
 }
-let chosenProject
+let chosenProject, chosenTarget
 async function loadTeam(workspace) {
   const box = $('#nativeTeam')
   if (!box) return
@@ -673,10 +719,11 @@ async function loadTeam(workspace) {
   try {
     box.textContent = 'Buscando provedores do Orca…'
     const info = await bridge.request('office.team', workspace ? { workspace } : {}, {
-      timeoutMs: 13000,
+      timeoutMs: 16000,
     })
     if (box !== $('#nativeTeam')) return
     chosenProject = info.workspace
+    chosenTarget = { hostId: info.hostId, path: info.path }
     const picker = info.projects?.length
       ? `<label>Projeto do Orca<select id="projectChoice">${info.workspace ? '' : '<option value="">Escolha um projeto</option>'}${info.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === info.workspace ? 'selected' : ''}>${esc(p.name)} · ${p.hostId === 'local' ? 'Local' : 'Remoto'} · ${esc(p.path)}</option>`).join('')}</select></label>`
       : ''
@@ -691,7 +738,7 @@ async function loadTeam(workspace) {
       ? 'Instalação dos hooks · ' + info.hooksMachine
       : ''
     $('#hookHelp').textContent = remote
-      ? 'Os hooks instalados neste computador só detectam pedidos locais. Para este projeto, use Harness → Fluxo ou Reunir equipe.'
+      ? 'Os hooks deste computador só detectam pedidos locais. A detecção dos chats remotos usa a conexão do Orca.'
       : 'Para detectar pedidos locais, instale os hooks de Codex, Claude Code e Cursor. Isso atualiza as configurações dos três aplicativos e requer Node.js 22.12+.'
     const selected = info.selected.length ? info.selected : info.agents.slice(0, 2)
     const opts = (i) =>
@@ -713,22 +760,34 @@ async function loadTeam(workspace) {
       (viaOrca
         ? '<p>Projeto em foco no Orca. Sem acesso à pasta local, use Harness → Fluxo ou Reunir equipe. Os hooks locais não iniciam rodadas neste projeto.</p>'
         : remote
-          ? '<p>Inicie pelo painel. Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>'
+          ? '<p>Os hooks locais e a inspeção automática do Git não alcançam este projeto.</p>' +
+            (info.canWatch
+              ? ''
+              : '<p>Para detectar chats, abra o projeto remoto e confira se o CLI do Orca reconhece a pasta e o servidor.</p>')
           : '') +
       (info.discoveryFailed
         ? '<p>Não foi possível listar os provedores instalados neste projeto. Abra o provedor no projeto e atualize a lista.</p>'
         : '') +
       (info.agents.length === 0
-        ? '<p>Nenhum provedor encontrado. Inicie uma sessão do Orca neste projeto.</p>' + refresh
+        ? '<p>Nenhum provedor encontrado. Inicie uma sessão do Orca neste projeto.</p>' +
+          refresh
         : `
       <p>Escolha os provedores para cada função. Um único provedor pode executar o pstack em sessões separadas.</p>
       <div class="teamRoles"><label>Coordenação<select id="leadAgent">${opts(0)}</select></label><label>poteto-agent<select id="workerAgent"><option value="">Usar coordenação</option>${opts(1)}</select></label></div>
       <label>comment-sicko e verificação<select id="reviewAgent"><option value="">Usar coordenação</option>${opts(2)}</select></label>
       <label class="teamEdit"><input type="checkbox" id="useStack" ${info.harness ? 'checked' : ''}/> Harness pstack</label>
       <label class="teamEdit"><input type="checkbox" id="allowEdit" ${info.edit ? 'checked' : ''}/> Permitir edições pedidas pelo usuário</label>
+      ${
+        info.canWatch
+          ? `<label class="teamEdit"><input type="checkbox" id="watchChats" ${info.watch ? 'checked' : ''}/> Detectar e delegar pedidos dos chats remotos</label>
+      <p>Com o pstack ativo e este projeto em foco, o plugin consulta as mensagens recentes dos chats pelo CLI do Orca a cada 5 segundos. Novos pedidos vão para a equipe, mesmo com o painel fechado. Veja a aba Delegadas em Tarefas.</p>
+      <p id="chatDetection" role="status"></p>`
+          : ''
+      }
       <p>A equipe recebe os pedidos deste projeto. O pstack abre de 2 a 7 sessões por rodada, usando as cotas do Orca. Com o harness desligado, o fluxo simples abre 3 sessões.</p>
       <div class="actions"><button class="primary" data-act="saveTeam">${info.selected.length ? 'Salvar equipe' : 'Ativar neste projeto'}</button>${info.selected.length ? '<button class="outline" data-act="disableTeam">Desativar equipe</button>' : ''}</div>
-      <p id="teamResult" role="status"></p>${refresh}`)
+      <p id="teamResult" role="status"></p>${refresh} <button class="outline" data-act="harness">Abrir fluxo</button>`)
+    renderSignals()
   } catch {
     box.innerHTML =
       '<p>Confira as permissões de leitura de projetos e agentes no Orca.</p><button class="outline" data-act="refreshTeam">Tentar novamente</button>'
@@ -737,6 +796,11 @@ async function loadTeam(workspace) {
 async function saveTeam(disable = false) {
   const msg = $('#teamResult')
   const harness = $('#useStack').checked
+  const watch = !disable && !!$('#watchChats')?.checked
+  if (watch && !harness) {
+    msg.textContent = 'Ative o Harness pstack para delegar os pedidos dos chats remotos.'
+    return
+  }
   const agents = disable ? [] : [$('#leadAgent').value]
   if (!disable && $('#workerAgent').value) agents.push($('#workerAgent').value)
   if (!disable && agents.length === 1 && (!harness || $('#reviewAgent').value)) {
@@ -755,11 +819,12 @@ async function saveTeam(disable = false) {
       'office.saveTeam',
       {
         workspace: chosenProject,
+        ...(watch ? { ...chosenTarget, watch } : {}),
         agents,
         edit: $('#allowEdit').checked,
         harness,
       },
-      { timeoutMs: 13000 },
+      { timeoutMs: 24000 },
     )
     if (live && state.automation && !disable) {
       state.automation.mode = 'orca'
@@ -771,7 +836,9 @@ async function saveTeam(disable = false) {
     if ($('#teamResult'))
       $('#teamResult').textContent = disable
         ? 'Equipe desativada neste projeto.'
-        : 'Equipe salva. Teste em Harness → Fluxo ou Reunir equipe.'
+        : watch
+          ? 'Equipe salva. Aguarde a indicação de detecção ativa antes do próximo pedido.'
+          : 'Equipe salva. Teste em Harness → Fluxo ou Reunir equipe.'
   } catch {
     msg.textContent =
       'Confira o projeto ativo e as permissões. Reabra Integrações e tente novamente.'
@@ -797,7 +864,7 @@ function orcaSetup() {
     <p>Se a configuração for um link simbólico, o instalador faz uma cópia de segurança e atualiza o arquivo de destino. O link é mantido.</p>
     <div class="actions"><button class="primary" data-act="installHooks">Instalar hooks</button><button class="outline" data-act="removeHooks">Remover hooks</button></div>
     <p id="hookResult" role="status"></p>
-    <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin só lê a saída das sessões que ele abriu. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
+    <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin lê as respostas dos terminais que abriu. Com a detecção remota habilitada, também consulta os chats do projeto em foco. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
     'setup',
   )
   renderSignals()
@@ -976,13 +1043,7 @@ const commands = {
       title: ic(Workflow) + 'Harness · pstack',
       bridge,
       escape: esc,
-      execute: async (text, workspace) => {
-        await meetingCommand('start', text, workspace)
-        modal.close()
-        if (!live) setMode(true)
-        feedMode = 'chat'
-        renderFeed()
-      },
+      onStart: followRound,
     }),
   connect: () => setup(),
   saveTeam: () => saveTeam(),

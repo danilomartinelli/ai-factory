@@ -12,7 +12,9 @@ async function fixture(t, harness = false, edit = false, remote = false) {
   const dir = mkdtempSync(join(tmpdir(), 'native orca-'))
   const path = join(dir, 'projeto')
   mkdirSync(path)
-  cpSync(new URL('./plugin-orca/', import.meta.url), join(dir, 'plugin-orca'), { recursive: true })
+  cpSync(new URL('./plugin-orca/', import.meta.url), join(dir, 'plugin-orca'), {
+    recursive: true,
+  })
   const worker = await import(pathToFileURL(join(dir, 'plugin-orca', 'worker.mjs')))
   const calls = {},
     launches = [],
@@ -104,7 +106,12 @@ async function fixture(t, harness = false, edit = false, remote = false) {
   })
   const info = await calls['office.team']()
   assert.deepEqual(info.agents, ['claude', 'codex'])
-  await calls['office.saveTeam']({ workspace: info.workspace, agents: info.agents, harness, edit })
+  await calls['office.saveTeam']({
+    workspace: info.workspace,
+    agents: info.agents,
+    harness,
+    edit,
+  })
   await worker.deactivate()
   await start()
   assert.deepEqual((await calls['office.team']()).selected, info.agents)
@@ -113,7 +120,12 @@ async function fixture(t, harness = false, edit = false, remote = false) {
     new Promise((resolve, reject) => {
       const child = execFile(
         process.execPath,
-        [join(dir, 'plugin-orca/runtime/factory-event.mjs'), '--ai-factory-v1', provider, event],
+        [
+          join(dir, 'plugin-orca/runtime/factory-event.mjs'),
+          '--ai-factory-v1',
+          provider,
+          event,
+        ],
         (err, out) => (err ? reject(err) : resolve(JSON.parse(out))),
       )
       child.stdin.end(
@@ -148,7 +160,11 @@ test('Dois agentes do Orca delegam, executam e revisam sem API, inclusive após 
   const prompt = 'Teste o login'
   await emit('cursor', 'beforeSubmitPrompt', { prompt, cwd: dir, turn_id: 'another' })
   assert.equal(launches.length, 0)
-  await emit('cursor', 'beforeSubmitPrompt', { prompt, cwd: undefined, workspace_roots: [path] })
+  await emit('cursor', 'beforeSubmitPrompt', {
+    prompt,
+    cwd: undefined,
+    workspace_roots: [path],
+  })
   await waitFor(() => launches.length === 1)
   await emit('cursor', 'beforeSubmitPrompt', { prompt })
   await emit('claude', 'UserPromptSubmit', { prompt: launches[0].prompt, session_id: 'helper' })
@@ -187,7 +203,9 @@ test('Dois agentes do Orca delegam, executam e revisam sem API, inclusive após 
 })
 test('Orca recusa equipe inválida e interrompe as próximas etapas sem escrever no terminal', async (t) => {
   const { calls, launches, waitFor, outputs, marked } = await fixture(t)
-  await assert.rejects(calls['office.saveTeam']({ workspace: 'work1', agents: ['codex', 'codex'] }))
+  await assert.rejects(
+    calls['office.saveTeam']({ workspace: 'work1', agents: ['codex', 'codex'] }),
+  )
   await assert.rejects(
     calls['office.saveTeam']({ workspace: 'outro', agents: ['claude', 'codex'] }),
   )
@@ -212,7 +230,8 @@ test('Descoberta consulta o host do projeto e separa o mesmo caminho em máquina
         has: () => true,
         async call(method) {
           if (method === 'workspace.readContext') return { workspaceId: 'w' }
-          if (method === 'workspace.list') return { workspaces: [{ path: dir, hostId, id: 'w' }] }
+          if (method === 'workspace.list')
+            return { workspaces: [{ path: dir, hostId, id: 'w' }] }
           if (method === 'agents.list') return { agents: [{ agent: 'codex' }] }
         },
       },
@@ -232,7 +251,11 @@ test('Descoberta consulta o host do projeto e separa o mesmo caminho em máquina
   await assert.rejects(api.manual('teste', 'w'))
 })
 test('O hook roteia /poteto-mode para o harness e o Orca entrega por evento', async (t) => {
-  const { emit, state, waitFor, launches, outputs, notify, marked } = await fixture(t, true, true)
+  const { emit, state, waitFor, launches, outputs, notify, marked } = await fixture(
+    t,
+    true,
+    true,
+  )
   await emit('codex', 'UserPromptSubmit', { prompt: '/help assunto', turn_id: 't0' })
   assert.equal(launches.length, 0)
   await emit('codex', 'UserPromptSubmit', { prompt: '/poteto-mode Corrija o erro de login' })
@@ -371,7 +394,9 @@ test('O projeto remoto em foco aceita a equipe pelo painel e fica fora dos hooks
   }
   const end = await waitFor((s) => s.messages.length === 3)
   assert.ok(
-    end.tasks.filter((t) => t.delegated).every((t) => t.audit === 'Git remoto não inspecionado'),
+    end.tasks
+      .filter((t) => t.delegated)
+      .every((t) => t.audit === 'Git remoto não inspecionado'),
   )
 })
 
@@ -385,7 +410,8 @@ test('Projeto em foco fora da lista mantém o ID durante escolha, ativação e e
       host: {
         has: () => true,
         async call(method, input) {
-          if (method === 'workspace.readContext') return { workspaceId: focus, displayName: 'main' }
+          if (method === 'workspace.readContext')
+            return { workspaceId: focus, displayName: 'main' }
           if (method === 'workspace.list') return { workspaces: rows }
           if (method === 'agents.list') return { agents: [{ agent: 'codex' }] }
           if (method === 'storage.set') return { ok: true }
@@ -439,7 +465,7 @@ test(
   async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'orca-paired-'))
     t.after(() => rmSync(dir, { force: true, recursive: true }))
-    const id = 'identity:wt2:runtime%3Avps-123:instance-42'
+    let id = 'identity:wt2:runtime%3Avps-123:instance-42'
     const original = process.env.PATH
     t.after(() => {
       process.env.PATH = original
@@ -452,6 +478,8 @@ const args=process.argv.slice(2)
 const op=args.slice(0,2).join(' ')
 if (op === 'host list') {
   console.log(JSON.stringify({hosts:[{kind:'environment',id:'vps-123',name:'Meu VPS'}]}))
+} else if (op === 'worktree list' && args[args.indexOf('--environment')+1]==='vps-123') {
+  console.log(JSON.stringify({worktrees:[{identity:{key:'wt2:local:instance-42'},hostId:'local',path:${JSON.stringify(dir)},displayName:'main'}]}))
 } else {
   if(args[args.indexOf('--environment')+1]!=='vps-123' || args[args.indexOf('--worktree')+1]!=='identity:wt2:local:instance-42') process.exit(1)
   console.log(JSON.stringify(op==='worktree show' ? {worktree:{identity:{key:'wt2:local:instance-42'},hostId:'local',path:${JSON.stringify(dir)},displayName:'main'}} : {agents:[{id:'codex'}]}))
@@ -465,7 +493,8 @@ if (op === 'host list') {
       host: {
         has: () => true,
         async call(method, params) {
-          if (method === 'workspace.readContext') return { workspaceId: id, displayName: 'main' }
+          if (method === 'workspace.readContext')
+            return { workspaceId: id, displayName: 'main' }
           if (method === 'workspace.list') return { workspaces: [] }
           if (method === 'agents.list') return { agents: [] }
           if (method === 'storage.set') stored = params.value
@@ -481,5 +510,250 @@ if (op === 'host list') {
     assert.deepEqual(api.paths, [])
     assert.equal(stored[0].id, id)
     await assert.rejects(api.resolve(dir))
+    id = 'identity:wt2:local:instance-42'
+    const paired = await api.choices()
+    assert.equal(paired.canWatch, true)
+    assert.equal(paired.hostId, 'runtime:vps-123')
+    assert.deepEqual(paired.agents, ['codex'])
+    id = 'identity:wt2:local:another'
+    assert.equal((await api.choices()).canWatch, false)
   },
 )
+
+test('Fluxo executa uma vez sem equipe, sem hooks, sem edição e sem alterar a configuração', async (t) => {
+  const { calls, launches, outputs, marked, notify, waitFor, dir } = await fixture(
+    t,
+    true,
+    false,
+    true,
+  )
+  await calls['office.saveTeam']({ workspace: 'work1', agents: [] })
+  const { workspace, path, hostId } = await calls['office.team']()
+  const request = {
+    workspace,
+    path,
+    hostId,
+    agents: ['codex'],
+    once: true,
+    edit: false,
+    goal: 'Reunir equipe',
+  }
+  for (const change of [
+    { hostId: 'local' },
+    { workspace: 'other' },
+    { path: '' },
+    { edit: true },
+    { agents: ['other'] },
+    { once: false },
+  ])
+    assert.ok((await calls['office.flow']({ ...request, ...change })).error)
+  assert.equal(launches.length, 0)
+  const { id } = await calls['office.flow'](request)
+  assert.ok(id)
+  assert.match((await calls['office.flow'](request)).error, /em andamento/)
+  for (let i = 0; i < 3; i++) {
+    await waitFor((s) => s.tasks.some((t) => t.parent === id) && launches.length === i + 1)
+    const { prompt, agent, workspaceId, terminalId } = launches[i]
+    assert.equal(agent, 'codex')
+    assert.equal(workspaceId, workspace)
+    assert.match(prompt, /Somente leitura/)
+    assert.match(prompt, /Reunir equipe/)
+    outputs.set(terminalId, [marked(i, 'OK | Leitura | src/main.js openHarness')])
+    notify({ terminalId, state: 'done' })
+  }
+  await waitFor((s) => s.messages.length === 3)
+  assert.deepEqual((await calls['office.team']()).selected, [])
+  assert.equal(JSON.parse(readFileSync(join(dir, '.factory-session'))).routing.native, false)
+})
+
+test('Fluxo confere a equipe, o projeto e a permissão exibida antes de iniciar', async (t) => {
+  const { calls, launches, waitFor } = await fixture(t, true, true)
+  const { workspace, path, hostId, selected } = await calls['office.team']()
+  const request = {
+    workspace,
+    path,
+    hostId,
+    agents: selected,
+    once: false,
+    edit: true,
+    goal: 'Teste o login',
+  }
+  assert.ok((await calls['office.flow']({ ...request, edit: false })).error)
+  assert.ok((await calls['office.flow']({ ...request, agents: ['codex'] })).error)
+  assert.ok(
+    (await calls['office.flow']({ ...request, agents: ['codex'], once: true, edit: false }))
+      .error,
+  )
+  assert.equal(launches.length, 0)
+  const { id } = await calls['office.flow'](request)
+  await waitFor((s) => s.meeting?.id === id && launches.length === 1)
+  await calls['office.meeting']({ action: 'finish', id })
+})
+
+test(
+  'Chats remotos pelo CLI pareado isolam projeto, host, terminais e pedidos antigos',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cli-chat-'))
+    const original = process.env.PATH
+    t.after(() => {
+      process.env.PATH = original
+      rmSync(dir, { recursive: true, force: true })
+    })
+    const id = 'identity:wt2:runtime%3Avps-123:instance-42'
+    const path = '/home/projects/ai-factory'
+    const hostId = 'runtime:vps-123'
+    let focus = id,
+      stored
+    const cli = join(dir, 'orca')
+    const source = join(dir, 'data')
+    const log = join(dir, 'log')
+    writeFileSync(log, '')
+    writeFileSync(
+      cli,
+      `#!${process.execPath}
+const fs=require('fs')
+const args=process.argv.slice(2)
+const op=args.slice(0,2).join(' ')
+const {time,text}=JSON.parse(fs.readFileSync(${JSON.stringify(source)}))
+const chat={agent:'codex',orcaSessionId:'chat-1',updatedAt:time,state:'working',kind:'chat',hostId:'local',worktreeId:'work1'}
+let result
+if(op==='host list') result={hosts:[]}
+else {
+ if(args[args.indexOf('--environment')+1]!=='vps-123') process.exit(1)
+ if(op!=='agent read' && args[args.indexOf('--worktree')+1]!=='identity:wt2:local:instance-42') process.exit(1)
+ if(op==='agent installed') result={agents:[{id:'codex'}]}
+ if(op==='worktree show') result={worktree:{id:'work1',identity:{key:'wt2:local:instance-42'},hostId:'local',path:${JSON.stringify(path)}}}
+ if(op==='agent list') result={agents:[chat,{...chat,kind:'terminal',orcaSessionId:'own'},{...chat,worktreeId:'another',orcaSessionId:'foreign'},{...chat,hostId:'ssh:other',orcaSessionId:'wrong'}]}
+ if(op==='agent read') {
+  fs.appendFileSync(${JSON.stringify(log)},args[2]+'\\n')
+  result={...chat,entries:[{kind:'message',role:'user',text},{kind:'message',role:'assistant',text:'outra mensagem'}]}
+ }
+}
+console.log(JSON.stringify({result}))
+`,
+      { mode: 0o700 },
+    )
+    process.env.PATH = dir
+    const api = nativeTeam({
+      host: {
+        has: () => true,
+        async call(method, params) {
+          if (method === 'workspace.readContext') return { workspaceId: focus }
+          if (method === 'workspace.list') return { workspaces: [{ id, path, hostId }] }
+          if (method === 'agents.list') return { agents: [] }
+          if (method === 'storage.set') stored = params.value
+        },
+      },
+    })
+    t.after(() => api.close())
+    const requests = []
+    const update = (time, text) => writeFileSync(source, JSON.stringify({ time, text }))
+    update(1, 'pedido anterior')
+    const config = { workspace: id, path, hostId, agents: ['codex'], harness: true }
+    await api.save(config)
+    api.submit = (prompt, cwd, team) => requests.push([prompt, cwd, team.id])
+    await api.checkChats()
+    assert.equal(readFileSync(log, 'utf8'), '')
+    await assert.rejects(api.save({ ...config, watch: true, path: 'outra' }))
+    await api.save({ ...config, watch: true })
+    for (let i = 0; i < 150 && !(await api.roster()).detection.includes('ativa'); i++)
+      await sleep(20)
+    assert.match((await api.roster()).detection, /ativa · 1 chat/)
+    assert.deepEqual(requests, [])
+    for (const [i, prompt] of [
+      'pedido novo',
+      'pedido novo',
+      '[AI Factory] perfil',
+      '/help',
+      '/pstack:architect api',
+    ].entries()) {
+      update(i + 2, prompt)
+      await api.checkChats()
+    }
+    assert.deepEqual(requests, [
+      ['pedido novo', path, id],
+      ['/pstack:architect api', path, id],
+    ])
+    assert.doesNotMatch(
+      JSON.stringify([stored, await api.roster()]),
+      /pedido novo|chat-1|architect/,
+    )
+    assert.ok(
+      readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .every((x) => x === 'chat-1'),
+    )
+    focus = 'other'
+    await api.checkChats()
+    update(20, 'fora do projeto')
+    focus = id
+    await api.checkChats()
+    await api.save(config)
+    update(21, 'desativado')
+    await api.checkChats()
+    assert.equal(requests.length, 2)
+  },
+)
+
+test('Monitor de chat não repete pedidos após reconectar ou durante o desligamento', async () => {
+  const { chatMonitor } = await import('./plugin-orca/remote.mjs')
+  const team = {}
+  const prompts = []
+  let available = true,
+    busy = false,
+    time = 1,
+    text = 'anterior',
+    id = '1',
+    shortened = false
+  const monitor = chatMonitor({
+    commands: [],
+    async list() {
+      if (!available) throw Error()
+      return [{ orcaSessionId: id, agent: 'codex', updatedAt: time++, state: 'working' }]
+    },
+    async read() {
+      return {
+        kind: 'chat',
+        agent: 'codex',
+        orcaSessionId: id,
+        entries: [{ kind: 'message', role: 'user', text, shortened }],
+      }
+    },
+    async submit(_, prompt) {
+      if (busy) return false
+      prompts.push(prompt)
+      return true
+    },
+  })
+  await monitor.scan(team)
+  id = '2'
+  text = 'primeiro pedido do chat novo'
+  await monitor.scan(team)
+  busy = true
+  text = 'nova rodada'
+  await monitor.scan(team)
+  assert.match(monitor.status(team).detection, /ocupada/)
+  busy = false
+  await monitor.scan(team)
+  available = false
+  await monitor.scan(team)
+  assert.match(monitor.status(team).detection, /reconectar/)
+  available = true
+  text = 'durante falha'
+  await monitor.scan(team)
+  shortened = true
+  text = 'texto abreviado'
+  await monitor.scan(team)
+  assert.match(monitor.status(team).detection, /abreviado/)
+  shortened = false
+  text = 'após reconexão'
+  await monitor.scan(team)
+  assert.doesNotMatch(monitor.status(team).detection, /abreviado/)
+  text = 'desativado'
+  const pending = monitor.scan(team)
+  monitor.reset()
+  await pending
+  assert.deepEqual(prompts, ['primeiro pedido do chat novo', 'após reconexão'])
+})

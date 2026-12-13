@@ -67,13 +67,29 @@ export function registerPanel(orca, local) {
   orca.panels.handle('office.team', async (input) => {
     if (!local.info?.managed)
       return {
-        error: 'Encerre o servidor independente para o plugin assumir o serviço automaticamente.',
+        error:
+          'Encerre o servidor independente para o plugin assumir o serviço automaticamente.',
       }
     return local.native.choices(input)
   })
   orca.panels.handle('office.saveTeam', (input) => {
     if (!local.info?.managed) throw Error('Serviço externo')
     return local.native.save(input)
+  })
+  orca.panels.handle('office.flow', async (input) => {
+    if (!local.info?.managed)
+      return { error: 'Confira o serviço do AI Factory em Integrações.' }
+    try {
+      return { id: await local.native.flow(input) }
+    } catch (error) {
+      return {
+        error:
+          error.office ||
+          (error.message === 'Equipe ocupada'
+            ? 'Já existe uma rodada em andamento. Acompanhe em Tarefas → Delegadas.'
+            : 'Não foi possível iniciar. Confira a conexão do projeto e atualize o fluxo.'),
+      }
+    }
   })
   orca.panels.handle('office.hooks', (input) => changeHooks(input))
   // Slow remote status calls must not take the local panel offline.

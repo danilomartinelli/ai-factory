@@ -88,6 +88,7 @@ export function service(orca) {
   // Also take over if an independently launched instance shuts down later.
   const timer = setInterval(() => {
     if (!instance?.close) void ensure()
+    else void native.checkChats()
   }, 5000)
   timer.unref?.()
   return {

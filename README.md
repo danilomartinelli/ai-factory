@@ -4,7 +4,7 @@ Escritório virtual em Three.js. O painel local abre no modo **Ao vivo** e receb
 
 ## Instalar no Orca Desktop
 
-O [plugin 1.3.3](plugin-orca/README.md) usa os agentes do Orca Desktop 1.4.260+. Em versões com instalação via Git, use a [URL da branch plugin](https://github.com/danilomartinelli/ai-factory/tree/plugin) ou execute no terminal do computador onde o Orca está instalado.
+O [plugin 1.4.0](plugin-orca/README.md) usa os agentes do Orca Desktop 1.4.260+. Em versões com instalação via Git, use a [URL da branch plugin](https://github.com/danilomartinelli/ai-factory/tree/plugin) ou execute no terminal do computador onde o Orca está instalado.
 
 ```sh
 orca plugin install danilomartinelli/ai-factory@plugin
@@ -16,7 +16,11 @@ Se estiver migrando da pasta de desenvolvimento, remova os hooks antigos em **In
 
 Para desenvolvimento ou instalação por ZIP, habilite a subpasta **plugin-orca** em **Settings → Plugins → Development folders…**.
 
-Em **Integrações → Agentes do Orca**, confira o projeto em foco, a máquina em **Execução** e escolha de um a três provedores. Com apenas um, o pstack abre sessões separadas para cada função. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. Teste em **Harness → Fluxo**. Em projetos remotos, inicie as rodadas pelo painel. Para detectar pedidos automaticamente em projetos locais, instale ou atualize os hooks pelo botão **Instalar hooks** com Node.js 22.12+ disponível. Reabra os aplicativos e revise as permissões. No Codex CLI, confira **/hooks**. O serviço inicia com o Orca. As sessões usam suas contas do Orca, sem chaves adicionais.
+Para testar sem salvar uma equipe, abra **Harness → Fluxo**, digite um pedido, confira a máquina e o provedor e clique em **Executar no Orca**. A rodada avulsa usa instruções de leitura e consome a cota do provedor.
+
+Para delegar automaticamente em um VPS, abra o projeto remoto no Orca e marque **Detectar e delegar pedidos dos chats remotos** em **Integrações**. Ative ou salve a equipe com pstack. Aguarde **Detecção ativa** e envie um novo pedido pelo chat do projeto em foco. Essa opção permite consultar mensagens recentes pelo CLI e enviar novos pedidos aos agentes selecionados, mesmo com o painel fechado. Confira o [escopo e os limites da detecção](plugin-orca/README.md#chats-remotos).
+
+Em **Integrações → Agentes do Orca**, confira o projeto em foco, a máquina em **Execução** e escolha de um a três provedores. Com apenas um, o pstack abre sessões separadas para cada função. Mantenha **Harness pstack** marcado e clique em **Ativar neste projeto**. Teste em **Harness → Fluxo**. Para detectar pedidos automaticamente em projetos locais, instale ou atualize os hooks pelo botão **Instalar hooks** com Node.js 22.12+ disponível. Reabra os aplicativos e revise as permissões. No Codex CLI, confira **/hooks**. O serviço inicia com o Orca. As sessões usam suas contas do Orca, sem chaves adicionais.
 
 ## Harness integrado
 

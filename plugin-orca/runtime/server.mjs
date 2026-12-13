@@ -59,7 +59,7 @@ export function monitor(secret, config = {}, delay, panel, native) {
       )
       if (!job) throw Error('Delegação indisponível')
       broadcast()
-      return true
+      return job.id
     }
   const snapshot = () => {
     const manual = team.snapshot(),
@@ -372,6 +372,7 @@ export function monitor(secret, config = {}, delay, panel, native) {
         'plugin-orca/worker.mjs',
         'plugin-orca/service.mjs',
         'plugin-orca/native.mjs',
+        'plugin-orca/remote.mjs',
         'plugin-orca/harness.mjs',
         'plugin-orca/catalog.mjs',
         'plugin-orca/flow.mjs',

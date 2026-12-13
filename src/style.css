@@ -1431,6 +1431,16 @@ dialog.workflow {
 #factoryFlow button[hidden] {
   display: none;
 }
+#flowTarget:not(:empty) {
+  margin: 14px 0 8px;
+}
+#chatDetection:not(:empty) {
+  padding: 9px 0;
+  font-weight: 600;
+}
+#roundTasks {
+  margin-top: 18px;
+}
 #flowHint {
   color: var(--muted);
   font-size: 12px !important;
