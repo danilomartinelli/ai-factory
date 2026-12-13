@@ -1,4 +1,4 @@
-import { roles } from '../plugin-orca/flow.mjs'
+import { roles, stations, providersByRole } from '../plugin-orca/flow.mjs'
 import { openHarness } from './harness'
 import { Workflow } from 'lucide'
 import { bridge, officeStream } from './orca'
@@ -66,10 +66,25 @@ const phases = {
   tool: 'Usando ferramenta',
   terminal: 'Usando o terminal',
 }
-const running = (i) => state.tasks.filter((t) => t.agent === i && t.status === 'running')
+const roleOffice = () =>
+  live &&
+  !!bridge &&
+  (state.meeting
+    ? !!state.meeting.flow
+    : state.roster?.harness !== false && state.service?.managed !== false)
+const robotName = (i) => (roleOffice() ? roles[stations[i]] : names[i])
+const robotLogo = (i) =>
+  roleOffice() ? `<div class="logo" style="--color:${colors[i]}">${ic(Bot)}</div>` : logo(i)
+const belongs = (t, i) => t.agent === i && (!roleOffice() || !!t.role)
+const running = (i) => state.tasks.filter((t) => belongs(t, i) && t.status === 'running')
 function activityLabel(i, t) {
+  if (roleOffice() && !t && !attending(i)) {
+    if (!connected) return 'Conectando ao Orca'
+    const provider = providersByRole(state.roster?.agents || [])[stations[i]]
+    return provider ? 'Provedor · ' + provider : 'Configure a equipe em Integrações'
+  }
   if (t?.delegated || t?.native) return t.title
-  if (state.tasks.some((j) => j.agent === i && j.status === 'waiting') && !t)
+  if (state.tasks.some((j) => belongs(j, i) && j.status === 'waiting') && !t)
     return 'Aguardando sua resposta no Orca'
   if (state.nativeOnly) return 'Aguardando atividade no Orca'
   if (attending(i))
@@ -194,7 +209,7 @@ function navigateToBot(i) {
   changeFloor(i >= 4 || attending(i) ? 1 : 0, i)
 }
 function chatLine({ agent, to, text, time, mode, actor, target }) {
-  return `<div class="chatLine" style="--color:${colors[agent]}"><div>${logo(agent)}<b>${esc(actor || names[agent])}</b><span>→ ${esc(target || names[to])}</span><time>${new Date(time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time></div><p>${esc(text)}</p>${mode ? '<small>' + modeLabel[mode] + '</small>' : ''}</div>`
+  return `<div class="chatLine" style="--color:${colors[agent]}"><div>${actor && mode === 'orca' ? robotLogo(agent) : logo(agent)}<b>${esc(actor || names[agent])}</b><span>→ ${esc(target || names[to])}</span><time>${new Date(time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time></div><p>${esc(text)}</p>${mode ? '<small>' + modeLabel[mode] + '</small>' : ''}</div>`
 }
 function renderFeed() {
   const list = state.messages || []
@@ -316,7 +331,7 @@ async function meet() {
       } catch {
         return setup()
       }
-      if (native.selected?.length !== 2) return setup()
+      if (!native.selected?.length) return setup()
     }
   }
   if (live && !native && (!local || !connected || !(state.members?.length >= 2))) {
@@ -331,7 +346,7 @@ async function meet() {
     ic(Users) + 'Reunir equipe',
     `
  <p>2º andar · Sala de estratégia</p>
- <div class="roster">${native ? native.selected.map((id) => '<span>' + esc(id) + '</span>').join('') : members.map((i) => `<span>${logo(i)}${names[i]}</span>`).join('')}</div>
+ <div class="roster">${native ? (native.harness ? stations.slice(0, 4).map((role) => roles[role]) : native.selected).map((id) => '<span>' + esc(id) + '</span>').join('') : members.map((i) => `<span>${logo(i)}${names[i]}</span>`).join('')}</div>
  <form><label for="goal">Objetivo da reunião</label><textarea id="goal" required maxlength="180" rows="2">Planejar a próxima entrega do painel</textarea>
  <p>${native ? 'Os agentes usarão as contas e permissões do Orca. A rodada consome cota e pode gerar custos.' : live ? 'O objetivo e as falas serão enviados aos modelos configurados. Esta rodada pode gerar custos. Nenhum arquivo será alterado.' : 'Os agentes vão simular uma conversa e dividir o objetivo em seis tarefas.'}</p>
  <div class="actions"><button class="primary">${ic(Users)}Iniciar reunião</button><button type="button" data-act="close" class="outline">Cancelar</button></div></form>`,
@@ -370,7 +385,7 @@ function controls() {
   $('#floors').innerHTML =
     `<button data-act="floor">${ic(Layers)}${floor ? '2º · Estratégia' : '1º · Engenharia'}${ic(ChevronDown)}</button>`
   $('#cameras').innerHTML =
-    `<button data-act="camera" aria-haspopup="true">${ic(Box)}<span>${view < 0 ? 'Visão geral' : names[view]}</span>${ic(ChevronDown)}</button>`
+    `<button data-act="camera" aria-haspopup="true">${ic(Box)}<span>${view < 0 ? 'Visão geral' : robotName(view)}</span>${ic(ChevronDown)}</button>`
   const full = document.body.classList.contains('immersive')
   $('#expand').innerHTML = btn(
     full ? Minimize : Maximize,
@@ -401,7 +416,7 @@ $('#agents').insertAdjacentHTML(
 )
 $('#activity').innerHTML =
   `<h2>${ic(Activity)}Atividade ${btn(History, 'Histórico de atividade', 'log')}</h2><div id="feed"></div>`
-const active = (i) => state.tasks.find((t) => t.agent === i && t.status === 'running')
+const active = (i) => state.tasks.find((t) => belongs(t, i) && t.status === 'running')
 const progress = (t) =>
   !t || t.status !== 'running'
     ? ''
@@ -421,10 +436,14 @@ const events = (list) =>
     .join('') || '<p class="sub">Aguardando atividade dos agentes.</p>'
 function refresh() {
   followDelegation()
-  const working = names.map((name, i) => {
+  const working = names.map((_, i) => {
     const t = active(i)
     const row = document.querySelectorAll('.agent')[i]
-    const title = state.meeting?.names?.[i] || name
+    const title = state.meeting?.names?.[i] || robotName(i)
+    if (row.dataset.roles !== String(roleOffice())) {
+      row.dataset.roles = String(roleOffice())
+      row.querySelector('.logo').outerHTML = robotLogo(i)
+    }
     row.querySelector('b').textContent = title
     labels[i].childNodes[1].nodeValue = title
     const cl = (t || attending(i)) && !paused ? 'busy' : 'idle'
@@ -441,10 +460,14 @@ function refresh() {
             ? 'Reunião'
             : t
               ? 'Ativo'
-              : state.tasks.some((t) => t.agent === i && t.status === 'waiting')
+              : state.tasks.some((t) => belongs(t, i) && t.status === 'waiting')
                 ? 'Aguardando'
                 : live
-                  ? 'Inativo'
+                  ? roleOffice()
+                    ? state.roster?.agents.length
+                      ? 'Configurado'
+                      : 'Sem equipe'
+                    : 'Inativo'
                   : 'Livre')
     row.querySelector('.sub').textContent = activityLabel(i, t)
     const prog = row.querySelector('.prog')
@@ -507,25 +530,25 @@ const statusLabel = {
   stale: 'Sem sinal',
 }
 function taskCard(t) {
-  return `<div class="task" style="--color:${colors[t.agent]}"><div class="liner"><b>${esc(t.actor || names[t.agent])}</b><span class="status ${t.status === 'error' ? 'err' : ['queued', 'stale', 'cancel', 'waiting'].includes(t.status) ? 'idle' : 'busy'}">${statusLabel[t.status]}</span></div><p>${esc(t.title)}</p>${t.delegated ? '<small>De ' + names[t.source] + ' · ' + modeLabel[t.mode] + '</small>' : ''}${t.playbook ? `<div class="taskMeta">${esc(t.playbook)} · ${esc(roles[t.role] || t.role)} · etapa ${t.stage}${t.audit ? ' · ' + esc(t.audit) : ''}</div><div class="skillPills">${t.skills.map((id) => '<span>' + esc(id) + '</span>').join('')}</div>` : ''}${t.result ? '<p class="answer">' + esc(t.result) + '</p>' : ''}${progress(t)}</div>`
+  return `<div class="task" style="--color:${colors[t.agent]}"><div class="liner"><b>${esc(t.actor || names[t.agent])}</b><span class="status ${t.status === 'error' ? 'err' : ['queued', 'stale', 'cancel', 'waiting'].includes(t.status) ? 'idle' : 'busy'}">${statusLabel[t.status]}</span></div><p>${esc(t.title)}</p>${t.delegated ? '<small>De ' + names[t.source] + ' · ' + modeLabel[t.mode] + '</small>' : ''}${t.playbook ? `<div class="taskMeta">${esc(t.playbook)} · ${esc(t.provider || roles[t.role] || t.role)} · etapa ${t.stage}${t.audit ? ' · ' + esc(t.audit) : ''}</div><div class="skillPills">${t.skills.map((id) => '<span>' + esc(id) + '</span>').join('')}</div>` : ''}${t.result ? '<p class="answer">' + esc(t.result) + '</p>' : ''}${progress(t)}</div>`
 }
 let selected = 0,
   filter = 'all'
 function renderDetail() {
   const t = active(selected)
-  const queued = state.tasks.filter((j) => j.agent === selected && j.status === 'queued')
+  const queued = state.tasks.filter((j) => belongs(j, selected) && j.status === 'queued')
   $('#detail').innerHTML =
     (t
       ? running(selected).map(taskCard).join('')
       : '<p>' + (live ? 'Sem execução ativa.' : 'Livre para uma nova tarefa.') + '</p>') +
     (queued.length ? '<p>' + queued.length + ' na fila</p>' : '') +
     '<h3>Atividade recente</h3>' +
-    events(state.log.filter((l) => l.agent === selected).slice(0, 3))
+    events(state.log.filter((l) => belongs(l, selected)).slice(0, 3))
 }
 function details(i) {
   selected = i
   show(
-    logo(i) + names[i],
+    robotLogo(i) + robotName(i),
     '<div id="detail"></div><div class="actions"><button class="primary" data-act="assign">' +
       (live ? ic(Radio) + 'Integrações' : ic(Plus) + 'Nova tarefa') +
       '</button><button class="outline" data-act="locate">' +
@@ -599,35 +622,51 @@ function renderSignals() {
     .slice(0, 3)
     .map((name, i) => {
       const seen = live && connected && state.seen?.[i]
-      const text = state.nativeOnly
-        ? 'Sem serviço local'
-        : !local
-          ? 'Hook local'
-          : !live
-            ? 'Simulação'
-            : !connected
-              ? 'Sem conexão'
-              : !seen
-                ? 'Aguardando evento'
-                : running(i).some((t) => t.auto)
-                  ? 'Trabalhando'
-                  : 'Último sinal às ' + new Date(seen).toLocaleTimeString('pt-BR')
-      return `<div class="signal">${logo(i)}<b>${['Codex', 'Claude Code', 'Cursor Agent'][i]}</b><span class="status ${seen ? 'busy' : 'idle'}"><span class="dot"></span>${text}</span></div>`
+      const session =
+        live &&
+        connected &&
+        state.tasks.find((t) => t.native && t.agent === i && t.status !== 'done')
+      const text = session
+        ? session.status === 'waiting'
+          ? 'Orca aguarda resposta'
+          : 'Ativo no Orca'
+        : state.nativeOnly
+          ? 'Sem serviço local'
+          : !local
+            ? 'Hook local'
+            : !live
+              ? 'Simulação'
+              : !connected
+                ? 'Sem conexão'
+                : !seen
+                  ? 'Aguardando evento'
+                  : state.tasks.some((t) => t.agent === i && t.auto && t.status === 'running')
+                    ? 'Trabalhando'
+                    : 'Último sinal às ' + new Date(seen).toLocaleTimeString('pt-BR')
+      return `<div class="signal">${logo(i)}<b>${['Codex', 'Claude Code', 'Cursor Agent'][i]}</b><span class="status ${seen || session ? 'busy' : 'idle'}"><span class="dot"></span>${text}</span></div>`
     })
     .join('')
 }
 let chosenProject
-async function loadTeam() {
+async function loadTeam(workspace) {
   const box = $('#nativeTeam')
   if (!box) return
+  chosenProject = undefined
   try {
-    const info = await bridge.request('office.team', {})
+    box.textContent = 'Buscando provedores do Orca…'
+    const info = await bridge.request('office.team', workspace ? { workspace } : {}, {
+      timeoutMs: 13000,
+    })
     if (box !== $('#nativeTeam')) return
+    chosenProject = info.workspace
+    const picker = info.projects?.length
+      ? `<label>Projeto local<select id="projectChoice">${info.workspace ? '' : '<option value="">Escolha uma pasta</option>'}${info.projects.map((p) => `<option value="${esc(p.id)}" ${p.id === info.workspace ? 'selected' : ''}>${esc(p.name)} · ${esc(p.path)}</option>`).join('')}</select></label>`
+      : ''
+    const refresh = '<button class="outline" data-act="refreshTeam">Atualizar lista</button>'
     if (info.error) {
-      box.textContent = info.error
+      box.innerHTML = picker + '<p>' + esc(info.error) + '</p>' + refresh
       return
     }
-    chosenProject = info.workspace
     const selected = info.selected.length ? info.selected : info.agents.slice(0, 2)
     const opts = (i) =>
       info.agents
@@ -637,24 +676,37 @@ async function loadTeam() {
         )
         .join('')
     box.innerHTML =
+      picker +
       `<div class="teamTitle"><b>${esc(info.name)}</b><span>${info.selected.length ? 'Ativa' : 'Inativa'}</span></div>` +
-      (info.agents.length < 2
-        ? `<p>Abra dois agentes neste projeto do Orca e atualize a lista. O plugin também consulta os instalados quando o comando orca está disponível.</p><button class="outline" data-act="refreshTeam">Atualizar lista</button>`
+      (info.discoveryFailed
+        ? '<p>CLI do Orca indisponível. Abra o provedor no projeto e atualize a lista.</p>'
+        : '') +
+      (info.agents.length === 0
+        ? '<p>Nenhum provedor encontrado. Inicie uma sessão do Orca neste projeto.</p>' + refresh
         : `
-      <div class="teamRoles"><label>Coordenação<select id="leadAgent">${opts(0)}</select></label><label>Execução<select id="workerAgent">${opts(1)}</select></label></div>
-      <label>Revisão e julgamento<select id="reviewAgent"><option value="">Usar coordenação</option>${opts(2)}</select></label>
+      <p>Escolha os provedores para cada função. Um único provedor pode executar o pstack em sessões separadas.</p>
+      <div class="teamRoles"><label>Coordenação<select id="leadAgent">${opts(0)}</select></label><label>poteto-agent<select id="workerAgent"><option value="">Usar coordenação</option>${opts(1)}</select></label></div>
+      <label>comment-sicko e verificação<select id="reviewAgent"><option value="">Usar coordenação</option>${opts(2)}</select></label>
       <label class="teamEdit"><input type="checkbox" id="useStack" ${info.harness ? 'checked' : ''}/> Harness pstack</label>
       <label class="teamEdit"><input type="checkbox" id="allowEdit" ${info.edit ? 'checked' : ''}/> Permitir edições pedidas pelo usuário</label>
       <p>A equipe recebe os pedidos deste projeto. O pstack abre de 2 a 7 sessões por rodada, usando as cotas do Orca. Com o harness desligado, o fluxo simples abre 3 sessões.</p>
       <div class="actions"><button class="primary" data-act="saveTeam">${info.selected.length ? 'Salvar equipe' : 'Ativar neste projeto'}</button>${info.selected.length ? '<button class="outline" data-act="disableTeam">Desativar equipe</button>' : ''}</div>
-      <p id="teamResult" role="status"></p>`)
+      <p id="teamResult" role="status"></p>${refresh}`)
   } catch {
-    box.textContent = 'Verifique as permissões do plugin e abra um projeto local.'
+    box.innerHTML =
+      '<p>Confira as permissões de leitura de projetos e agentes no Orca.</p><button class="outline" data-act="refreshTeam">Tentar novamente</button>'
   }
 }
 async function saveTeam(disable = false) {
   const msg = $('#teamResult')
-  const agents = disable ? [] : [$('#leadAgent').value, $('#workerAgent').value]
+  const harness = $('#useStack').checked
+  const agents = disable ? [] : [$('#leadAgent').value]
+  if (!disable && $('#workerAgent').value) agents.push($('#workerAgent').value)
+  if (!disable && agents.length === 1 && (!harness || $('#reviewAgent').value)) {
+    msg.textContent =
+      'Escolha um segundo provedor para usar revisão independente ou o fluxo simples.'
+    return
+  }
   if (!disable && $('#reviewAgent').value) agents.push($('#reviewAgent').value)
   if (!disable && agents.length !== new Set(agents).size) {
     msg.textContent = 'Escolha agentes diferentes para cada função.'
@@ -662,21 +714,27 @@ async function saveTeam(disable = false) {
   }
   msg.textContent = 'Salvando…'
   try {
-    await bridge.request('office.saveTeam', {
-      workspace: chosenProject,
-      agents,
-      edit: $('#allowEdit').checked,
-      harness: $('#useStack').checked,
-    })
+    await bridge.request(
+      'office.saveTeam',
+      {
+        workspace: chosenProject,
+        agents,
+        edit: $('#allowEdit').checked,
+        harness,
+      },
+      { timeoutMs: 13000 },
+    )
     if (live && state.automation && !disable) {
       state.automation.mode = 'orca'
+      state.automation.harness = harness
       refresh()
     }
-    await loadTeam()
+    if (!msg.isConnected) return
+    await loadTeam(chosenProject)
     if ($('#teamResult'))
       $('#teamResult').textContent = disable
         ? 'Equipe desativada neste projeto.'
-        : 'Equipe salva. Os próximos pedidos iniciam a delegação.'
+        : 'Equipe salva. Teste em Harness → Fluxo ou instale os hooks para detectar pedidos.'
   } catch {
     msg.textContent =
       'Confira o projeto ativo e as permissões. Reabra Integrações e tente novamente.'
@@ -693,16 +751,20 @@ function orcaSetup() {
     <p id="serverInfo" role="status"></p>
     <p>O serviço é iniciado ao abrir o Orca, mesmo com este painel fechado.</p>
     <h3 id="automationInfo"></h3>
+    <h3>Atividade dos provedores</h3>
     <div id="signals"></div>
     ${!live ? '<div class="actions"><button class="outline" data-act="watch">Ir para Ao vivo</button></div>' : ''}
     <h3>Detecção de pedidos</h3>
-    <p>Instale os hooks uma vez ao atualizar para a versão 1.3. Eles detectam os pedidos de Codex, Claude Code e Cursor nesta conta. Isso atualiza as configurações locais dos três aplicativos e requer Node.js 22.12+.</p>
+    <p>Para iniciar pelo próprio painel, use Harness → Fluxo. Os hooks permitem detectar também pedidos de Codex, Claude Code e Cursor nesta conta. Isso atualiza as configurações locais dos três aplicativos e requer Node.js 22.12+.</p>
     <div class="actions"><button class="primary" data-act="installHooks">Instalar hooks</button><button class="outline" data-act="removeHooks">Remover hooks</button></div>
     <p id="hookResult" role="status"></p>
     <details><summary>Como funciona a delegação</summary><p>O harness escolhe o playbook e cria sessões para cada etapa. O poteto-agent executa a subtarefa, o comment-sicko revisa comentários em mudanças de código e o revisor confere as evidências. O plugin só lê a saída das sessões que ele abriu. Sem edição, os agentes recebem instruções de somente leitura. As permissões efetivas são as configuradas no Orca. Parar a delegação impede as próximas etapas. Confira tarefas em curso nas abas do Orca.</p></details>`,
     'setup',
   )
   renderSignals()
+  $('#nativeTeam').onchange = (e) => {
+    if (e.target.id === 'projectChoice') loadTeam(e.target.value)
+  }
   loadTeam()
 }
 async function updateHooks(action) {
@@ -729,7 +791,7 @@ function setup() {
     `
  <h3 id="automationInfo"></h3><p>Cada pedido inicia uma rodada. Por padrão, regras locais sugerem um plano e uma verificação sem compartilhar seu texto.</p>
  <div id="signals"></div>
- ${!local ? '<p><b>Orca Desktop · Harness pstack.</b> Extraia o ZIP e adicione a pasta <b>plugin-orca</b> em Settings → Plugins → Development folders… O servidor inicia com o Orca. No plugin, abra Integrações, escolha dois agentes e instale os hooks. Nenhuma chave de API adicional é necessária. Os passos abaixo são para uso sem o Orca.</p>' : ''}
+ ${!local ? '<p><b>Orca Desktop · Harness pstack.</b> Extraia o ZIP e adicione a pasta <b>plugin-orca</b> em Settings → Plugins → Development folders… O servidor inicia com o Orca. No plugin, abra Integrações, escolha um ou mais provedores e instale os hooks. Nenhuma chave de API adicional é necessária. Os passos abaixo são para uso sem o Orca.</p>' : ''}
  <h3>Configuração única no computador</h3>
  <ol><li>${local ? 'Se ainda não ativou, pare o servidor e execute' : 'Baixe e extraia o projeto. Com Node.js 22.12+, execute'} na pasta do AI Factory
  <pre id="command">npm run ativar</pre></li>
@@ -836,7 +898,7 @@ const commands = {
   camera: () =>
     menu('cameras', [
       ['Visão geral', Box, 'home', view < 0],
-      ...names.map((name, i) => [name, Bot, 'view' + i, i === view]),
+      ...names.map((name, i) => [robotName(i), Bot, 'view' + i, i === view]),
     ]),
   mode: () =>
     menu('mode', [
@@ -871,7 +933,7 @@ const commands = {
   connect: () => setup(),
   saveTeam: () => saveTeam(),
   disableTeam: () => saveTeam(true),
-  refreshTeam: loadTeam,
+  refreshTeam: () => loadTeam(chosenProject),
   installHooks: () => updateHooks('install'),
   removeHooks: () => updateHooks('remove'),
   new: () => newTask(0),

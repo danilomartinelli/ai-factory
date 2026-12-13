@@ -122,3 +122,34 @@ test('Orca reutiliza o servidor independente sem encerrá-lo ou trocar a sessão
     await local.close()
   }
 })
+
+test('Arquivo inválido não bloqueia os outros hooks nem expõe conteúdo no painel', async (t) => {
+  const { dir, worker, orca, calls } = await fixture(t)
+  const config = join(dir, 'settings.json')
+  const codex = join(dir, 'hooks.json')
+  const cursor = join(dir, '.cursor', 'hooks.json')
+  for (const key of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) {
+    const original = process.env[key]
+    process.env[key] = dir
+    t.after(() => {
+      if (original === undefined) delete process.env[key]
+      else process.env[key] = original
+    })
+  }
+  writeFileSync(config, '{PRIVADO')
+  writeFileSync(codex, '  ')
+  await worker.default(orca)
+  try {
+    for (const action of ['install', 'remove']) {
+      const result = calls['office.hooks']({ action })
+      assert.equal(result.ok, false)
+      assert.match(result.text, /Claude Code.*JSON inválido.*settings.json/)
+      assert.doesNotMatch(result.text, /PRIVADO/)
+      assert.equal(readFileSync(config, 'utf8'), '{PRIVADO')
+      for (const file of [codex, cursor])
+        assert.equal(readFileSync(file, 'utf8').includes('factory-event.mjs'), action === 'install')
+    }
+  } finally {
+    await worker.deactivate()
+  }
+})

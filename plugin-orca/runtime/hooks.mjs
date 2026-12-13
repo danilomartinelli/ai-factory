@@ -77,16 +77,20 @@ function plan(provider, install, nodePath) {
   )
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (stat && !stat.isFile())
-    throw Error('Não vou substituir um link ou arquivo especial em ' + path)
+    throw Error('Link ou arquivo especial preservado. Verifique ' + path)
   const raw = stat ? readFileSync(path, 'utf8') : undefined
   let config
   try {
-    config = raw === undefined ? {} : JSON.parse(raw.replace(/^\uFEFF/, ''))
+    config = raw?.trim() ? JSON.parse(raw.replace(/^\uFEFF/, '')) : {}
   } catch {
     throw Error('JSON inválido ou com comentários. Revise ' + path + ' antes de continuar.')
   }
   const old = JSON.stringify(config)
-  edit(config, provider, install, nodePath)
+  try {
+    edit(config, provider, install, nodePath)
+  } catch (error) {
+    throw Error(error.message + ' em ' + path)
+  }
   if (old === JSON.stringify(config)) return null
   return { path, raw, data: JSON.stringify(config, null, 2) + '\n' }
 }

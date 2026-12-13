@@ -8,6 +8,11 @@ export const roles = {
   a: 'Painel A',
   b: 'Painel B',
 }
+// Robot positions belong to roles. Each role launches a fresh Orca session.
+export const stations = ['lead', 'worker', 'comments', 'judge', 'a', 'b']
+export function providersByRole([lead, worker = lead, reviewer = lead]) {
+  return { lead, worker, comments: reviewer, judge: reviewer, a: lead, b: worker }
+}
 export const routes = {
   'bug-fix': [
     'Correção',

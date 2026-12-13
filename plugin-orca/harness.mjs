@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
-import { route } from './flow.mjs'
+import { route, roles, stations, providersByRole } from './flow.mjs'
 
 const run = promisify(execFile)
 const home = fileURLToPath(new URL('./pstack/', import.meta.url))
@@ -85,17 +85,21 @@ export async function runHarness(api, job, ops, team, members, inspect = snapsho
   if (!job.prompt || job.prompt.length > 2100)
     throw error('O harness aceita pedidos de até 2.100 caracteres.')
   const flow = (job.flow = route(job.prompt, team.edit))
-  const [lead, worker, reviewer = lead] = members
-  const seats = { lead, worker, comments: reviewer, judge: reviewer, a: lead, b: worker }
+  const providers = providersByRole(members)
+  const seats = Object.fromEntries(
+    stations.map((role, slot) => [role, { ...providers[role], slot }]),
+  )
+  const { judge: reviewer } = seats
   const signal = job.controller.signal
   const active = new Set()
-  job.names = Object.fromEntries(members.map((m) => [m.slot, m.name]))
+  job.names = stations.map((role) => roles[role])
   const records = []
   const add = (step) => {
     const who = seats[step.role]
     const t = ops.ticket(who, step.title)
     Object.assign(t, {
-      actor: who.name,
+      actor: roles[step.role],
+      provider: who.name,
       role: step.role,
       playbook: flow.book,
       skills: [...new Set([...flow.named, ...step.skills])],
@@ -109,7 +113,7 @@ export async function runHarness(api, job, ops, team, members, inspect = snapsho
   flow.plan.forEach(add)
   job.agents = [...new Set(records.map((r) => r.who.slot))]
   job.label = flow.panel || flow.title
-  const runStep = async (entry, context = [], to = job.origin) => {
+  const runStep = async (entry, context = [], to) => {
     signal.throwIfAborted()
     const { step, who, t } = entry
     active.add(who.slot)
@@ -135,7 +139,7 @@ export async function runHarness(api, job, ops, team, members, inspect = snapsho
       t.result = out.summary
       if (flow.panel && step.role === 'judge' && !members[2])
         t.result += ' · Juiz e candidato A usam o mesmo provedor.'
-      ops.say(who.slot, to, t.result)
+      ops.say(who.slot, to ?? job.origin, t.result, to == null ? 'Solicitante' : undefined)
       if (out.state === 'BLOQUEADO') throw error('Etapa bloqueada. ' + out.summary)
       ops.set(t, out.state === 'OK' ? 'done' : 'error')
       return out
@@ -175,7 +179,7 @@ export async function runHarness(api, job, ops, team, members, inspect = snapsho
     )
   }
   if (records.length === 2) return done(await runStep(records[1], [first.summary]))
-  let work = await runStep(records[1], [first.summary], reviewer.slot)
+  let work = await runStep(records[1], [first.summary], records[2].who.slot)
   if (!flow.write && work.state === 'FALHA') throw error(work.summary)
   const verify = async (list) => {
     let notes
@@ -200,7 +204,7 @@ export async function runHarness(api, job, ops, team, members, inspect = snapsho
     })
     add({ ...flow.plan[2], title: 'Revisar o novo diff' })
     add({ ...flow.plan[3], title: 'Reverificar a correção' })
-    work = await runStep(fix, [first.summary, work.summary, result.summary], reviewer.slot)
+    work = await runStep(fix, [first.summary, work.summary, result.summary], seats.comments.slot)
     result = await verify(records)
   }
   done(result)

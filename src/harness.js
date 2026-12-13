@@ -1,4 +1,4 @@
-import { route, routes, roles } from '../plugin-orca/flow.mjs'
+import { route, routes, roles, providersByRole } from '../plugin-orca/flow.mjs'
 import { skills, books } from '../plugin-orca/catalog.mjs'
 
 const $ = (s) => document.querySelector(s)
@@ -33,15 +33,7 @@ export function openHarness({ show, title, bridge, escape: esc, execute }) {
   function preview() {
     const request = input.value.trim()
     const f = route(request || sample, team?.edit ?? !bridge)
-    const seats = team?.selected || []
-    const who = {
-      lead: seats[0],
-      worker: seats[1],
-      comments: seats[2] || seats[0],
-      judge: seats[2] || seats[0],
-      a: seats[0],
-      b: seats[1],
-    }
+    const who = providersByRole(team?.selected || [])
     $('#flowPreview').innerHTML =
       `<div class="flowTitle"><span>${esc(f.panel || f.title)}</span><small>${f.write ? 'Edição permitida' : 'Leitura'}</small></div>
       <p>${esc(f.goal)}</p>

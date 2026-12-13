@@ -96,6 +96,7 @@ export function monitor(secret, config = {}, delay, panel, native) {
     log.unshift({
       agent: t.agent,
       actor: t.actor,
+      role: t.role,
       type,
       text: label + ' “' + t.title + '”',
       time: Date.now(),

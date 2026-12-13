@@ -7,7 +7,8 @@ import { promisify } from 'node:util'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { realpathSync } from 'node:fs'
-import { relative, isAbsolute, sep, parse } from 'node:path'
+import { relative, isAbsolute, sep, parse, join } from 'node:path'
+import { homedir } from 'node:os'
 const run = promisify(execFile)
 const key = 'factory-teams-v1'
 const known = ['codex', 'claude', 'cursor', 'gemini', 'openbot', 'grok']
@@ -16,10 +17,18 @@ const valid = (id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(id
 const label = (id) => labels[known.indexOf(id)] || id
 export async function installed() {
   // Only the names of enabled CLIs. No prompts or credentials on the command line.
-  const { stdout } = await run('orca', ['agent', 'installed', '--environment', 'local', '--json'], {
-    windowsHide: true,
-    timeout: 5500,
-    maxBuffer: 256000,
+  const query = (exe) =>
+    run(exe, ['agent', 'installed', '--environment', 'local', '--json'], {
+      windowsHide: true,
+      timeout: 5500,
+      maxBuffer: 256000,
+    })
+  const { stdout } = await query('orca').catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+    // Desktop launches on macOS may omit the Orca CLI directory from PATH.
+    return query(
+      join(homedir(), '.orca', 'cli', 'bin', process.platform === 'win32' ? 'orca.exe' : 'orca'),
+    )
   })
   const result = JSON.parse(stdout)
   return (result.result ?? result).agents.map((a) => a.id).filter(valid)
@@ -81,16 +90,41 @@ export function nativeTeam(orca, discover = installed) {
       return path ? [{ id: w.id, path, name: w.name }] : []
     })
   }
-  async function active() {
-    const ctx = await host.call('workspace.readContext', {})
-    if (!ctx?.workspaceId) return
-    return (await workspaceList()).find((w) => w.id === ctx.workspaceId)
+  let picked, fallbackFocus
+  const focusedId = async () =>
+    (await host.call('workspace.readContext', {}).catch(() => null))?.workspaceId
+  async function context(requested) {
+    const [id, list] = await Promise.all([focusedId(), workspaceList()])
+    const focused = list.find((w) => w.id === id)
+    if (focused || id !== fallbackFocus) {
+      picked = undefined
+      fallbackFocus = id
+    }
+    if (focused) return { ws: focused, focused: true }
+    // Panel focus can leave readContext null. Only offer canonical local roots.
+    const ws =
+      list.find((w) => w.id === (requested ?? picked)) ||
+      (requested == null && !id && list.length === 1 ? list[0] : undefined)
+    return { ws, projects: list }
   }
-  async function choices() {
+  async function choices({ workspace } = {}) {
     if (!enabled) return { error: 'Atualize o Orca e revise as permissões do plugin.' }
-    const ws = await active()
-    if (!ws) return { error: 'Abra um projeto local no Orca para escolher a equipe.' }
-    const [cli, running] = await Promise.allSettled([discover(), host.call('agents.list', {})])
+    const { ws, projects, focused } = await context(workspace)
+    if (!ws)
+      return {
+        projects,
+        error: projects.length
+          ? 'Escolha o projeto local para configurar a equipe.'
+          : 'Nenhum projeto local acessível. Abra uma pasta local no Orca e atualize a lista.',
+      }
+    if (!focused) picked = ws.id
+    const [cli, running] = await Promise.allSettled([
+      discover(),
+      host.call('agents.list', { workspaceId: ws.id }).catch((error) => {
+        if (focused) return host.call('agents.list', {})
+        throw error
+      }),
+    ])
     const selected = teams.find((t) => t.id === ws.id && t.path === ws.path)
     const agents = [
       ...new Set(
@@ -102,6 +136,8 @@ export function nativeTeam(orca, discover = installed) {
       ),
     ]
     return {
+      projects,
+      discoveryFailed: cli.status === 'rejected',
       workspace: ws.id,
       name: ws.name,
       agents,
@@ -119,19 +155,37 @@ export function nativeTeam(orca, discover = installed) {
           (t) =>
             typeof t?.id === 'string' &&
             typeof t.path === 'string' &&
-            [2, 3].includes(t.agents?.length) &&
+            ([2, 3].includes(t.agents?.length) || (t.harness === true && t.agents?.length === 1)) &&
             Array.isArray(t.agents) &&
             t.agents.every(valid),
         )
     },
     choices,
+    async activity() {
+      if (picked && (await focusedId()) === fallbackFocus)
+        return host.call('agents.list', { workspaceId: picked })
+      return host.call('agents.list', {})
+    },
+    async roster() {
+      if (!teams.length) return
+      // Polling the panel should not resolve every local path every second.
+      // save, manual and resolve always revalidate against workspace.list.
+      const id = await focusedId()
+      const workspace = id === fallbackFocus && picked ? picked : id
+      const team = teams.find((t) => t.id === workspace)
+      if (team) return { agents: team.agents.map(label), harness: team.harness !== false }
+    },
     async save({ workspace, agents, edit, harness = true }) {
-      if (!enabled || !Array.isArray(agents) || ![0, 2, 3].includes(agents.length))
+      if (
+        !enabled ||
+        !Array.isArray(agents) ||
+        !(harness === true ? [0, 1, 2, 3] : [0, 2, 3]).includes(agents.length)
+      )
         throw Error('Seleção inválida')
-      const ws = await active()
+      const { ws } = await context(workspace)
       if (!ws || ws.id !== workspace) throw Error('O projeto mudou')
       if (agents.length) {
-        const options = await choices()
+        const options = await choices({ workspace })
         if (
           options.workspace !== workspace ||
           new Set(agents).size !== agents.length ||
@@ -157,7 +211,7 @@ export function nativeTeam(orca, discover = installed) {
       return teams.map((t) => t.path)
     },
     async manual(goal, workspace) {
-      const ws = await active()
+      const { ws } = await context()
       if (!ws || ws.id !== workspace || !teams.some((t) => t.path === ws.path && t.id === ws.id))
         throw Error('Escolha uma equipe')
       return api.submit(goal, ws.path)

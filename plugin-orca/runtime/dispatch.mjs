@@ -64,12 +64,12 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
   let current = null,
     manual = false
 
-  function say(job, agent, to, text) {
+  function say(job, agent, to, text, target) {
     messages.unshift({
       agent,
       to,
       actor: job.names?.[agent],
-      target: job.names?.[to],
+      target: target ?? job.names?.[to],
       text,
       time: Date.now(),
       source: job.origin,
@@ -174,7 +174,7 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
         ticket: (agent, title) => ticket(job, agent.slot, title),
         set: setTask,
         notify,
-        say: (agent, to, text) => say(job, agent, to, text),
+        say: (agent, to, text, target) => say(job, agent, to, text, target),
       })
       job.prompt = ''
       await sleep(delay, undefined, { signal: job.controller.signal })
@@ -277,7 +277,7 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
           ticket(job, job.origin, 'Delegação indisponível')
         target.result = fault
         setTask(target, 'error')
-        say(job, job.speaker ?? job.agents[0] ?? job.origin, job.origin, fault)
+        say(job, target.agent, job.origin, fault, job.flow ? 'Solicitante' : undefined)
         stop(job)
       }
     } finally {
@@ -320,7 +320,9 @@ export function dispatcher(config, { record, add, notify, native }, delay = 1800
           mode: current.mode,
           source: current.origin,
           speaker: current.speaker,
-          participants: [...new Set([current.origin, ...current.agents])],
+          participants: current.flow
+            ? current.agents
+            : [...new Set([current.origin, ...current.agents])],
           goal: current.label,
         },
       }

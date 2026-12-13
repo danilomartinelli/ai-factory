@@ -75,10 +75,14 @@ async function fixture(t, harness = false, edit = false) {
   })
   await start()
   // No real Orca CLI or account in tests.
+  const homeKey = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
+  const home = process.env[homeKey]
+  process.env[homeKey] = dir
   const original = process.env.PATH
   process.env.PATH = ''
   t.after(() => {
     process.env.PATH = original
+    process.env[homeKey] = home
   })
   const info = await calls['office.team']()
   assert.deepEqual(info.agents, ['claude', 'codex'])
@@ -224,4 +228,77 @@ test('O hook roteia /poteto-mode para o harness e o Orca entrega por evento', as
   assert.ok(s.tasks.some((t) => t.role === 'comments'))
   assert.ok(s.tasks.some((t) => t.playbook === 'bug-fix'))
   assert.match((await state()).messages[0].text, /Resposta 3/)
+})
+
+test('Painel sem foco seleciona apenas projetos locais e revalida a seleção', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'projetos-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const workspaces = ['um', 'dois', 'remoto'].map((id) => {
+    const path = join(dir, id)
+    mkdirSync(path)
+    return { id, path, name: id, hostId: id === 'remoto' ? 'ssh:teste' : null }
+  })
+  let focused, stored
+  const host = {
+    has: () => true,
+    async call(method, input) {
+      if (method === 'workspace.readContext') return focused
+      if (method === 'workspace.list') return { workspaces }
+      if (method === 'storage.set') stored = input.value
+      if (method === 'storage.get') return { value: stored }
+      if (method === 'agents.list') {
+        assert.equal(input.workspaceId, 'dois')
+        return { agents: [{ agent: 'codex' }] }
+      }
+    },
+  }
+  const create = () => nativeTeam({ host }, async () => [])
+  const api = create()
+  const info = await api.choices()
+  assert.deepEqual(
+    info.projects.map((p) => p.id),
+    ['um', 'dois'],
+  )
+  assert.equal(info.workspace, undefined)
+  const team = { workspace: 'dois', agents: ['codex'] }
+  await assert.rejects(api.save({ ...team, workspace: 'remoto' }))
+  await assert.rejects(api.save({ ...team, harness: false }))
+  await api.save(team)
+  assert.equal((await api.choices()).workspace, 'dois')
+  assert.deepEqual(await api.roster(), { agents: ['Codex'], harness: true })
+  api.submit = (goal, path) => path
+  assert.equal(await api.manual('teste', 'dois'), workspaces[1].path)
+  focused = { workspaceId: 'um' }
+  await assert.rejects(api.manual('teste', 'dois'))
+  await assert.rejects(api.save(team))
+  focused = null
+  workspaces.shift()
+  workspaces.pop()
+  const restarted = create()
+  await restarted.init()
+  assert.deepEqual((await restarted.choices()).selected, ['codex'])
+})
+
+test('Um provedor executa todas as funções do pstack em sessões distintas sem hooks', async (t) => {
+  const { calls, waitFor, launches, outputs, notify, marked } = await fixture(t, true)
+  await calls['office.saveTeam']({ workspace: 'work1', agents: ['codex'], edit: true })
+  await calls['office.meeting']({
+    action: 'start',
+    goal: 'Corrija o erro de login',
+    workspace: 'work1',
+  })
+  const roles = ['Coordenação', 'poteto-agent', 'comment-sicko', 'Verificação']
+  for (const [i, role] of roles.entries()) {
+    const state = await waitFor((s) => launches.length === i + 1 && s.meeting?.speaker === i)
+    const { agent, terminalId } = launches[i]
+    assert.equal(agent, 'codex')
+    assert.equal(state.meeting.names[state.meeting.speaker], role)
+    assert.equal(state.tasks.find((task) => task.status === 'running').actor, role)
+    outputs.set(terminalId, [marked(i, 'OK | Entrega | Teste de login passou')])
+    notify({ terminalId, state: 'done' })
+  }
+  const state = await waitFor((s) => s.messages.length === 4)
+  assert.deepEqual(state.messages.map((m) => m.actor).reverse(), roles)
+  assert.equal(state.messages[0].target, 'Solicitante')
+  assert.equal(state.messages[2].target, 'comment-sicko')
 })

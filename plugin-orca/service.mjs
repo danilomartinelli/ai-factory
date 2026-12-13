@@ -140,18 +140,30 @@ export function changeHooks({ action } = {}) {
       ok: false,
       text: 'Instale o Node.js 22.12 ou mais recente, reabra o Orca e tente novamente.',
     }
-  try {
-    configureHooks(install, undefined, node)
-    return {
-      ok: true,
-      text: install
-        ? 'Hooks configurados. Reabra os aplicativos e aprove os hooks. No Codex CLI, revise /hooks.'
-        : 'Hooks removidos. Reabra os aplicativos.',
-    }
-  } catch {
-    return {
-      ok: false,
-      text: 'Confira as permissões e o formato JSON das configurações de Codex, Claude Code e Cursor.',
+  const completed = []
+  const failures = []
+  for (const [id, name] of Object.entries({
+    codex: 'Codex',
+    claude: 'Claude Code',
+    cursor: 'Cursor',
+  })) {
+    try {
+      configureHooks(install, [id], node)
+      completed.push(name)
+    } catch (error) {
+      const reason = ['EACCES', 'EPERM', 'EROFS'].includes(error.code)
+        ? 'Sem permissão de escrita em ' + error.path
+        : error.message
+      failures.push(name + ' — ' + reason)
     }
   }
+  const lines = []
+  if (completed.length) {
+    lines.push(
+      (install ? 'Hooks configurados em ' : 'Hooks removidos de ') + completed.join(', ') + '.',
+    )
+    lines.push(install ? 'Reabra os aplicativos e aprove os hooks.' : 'Reabra os aplicativos.')
+    if (install && completed.includes('Codex')) lines.push('No Codex CLI, revise /hooks.')
+  }
+  return { ok: !failures.length, text: [...lines, ...failures].join('\n') }
 }

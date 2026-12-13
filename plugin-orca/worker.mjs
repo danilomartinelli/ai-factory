@@ -64,12 +64,12 @@ export async function deactivate() {
   await active?.close()
 }
 export function registerPanel(orca, local) {
-  orca.panels.handle('office.team', async () => {
+  orca.panels.handle('office.team', async (input) => {
     if (!local.info?.managed)
       return {
         error: 'Encerre o servidor independente para o plugin assumir o serviço automaticamente.',
       }
-    return local.native.choices()
+    return local.native.choices(input)
   })
   orca.panels.handle('office.saveTeam', (input) => {
     if (!local.info?.managed) throw Error('Serviço externo')
@@ -77,9 +77,12 @@ export function registerPanel(orca, local) {
   })
   orca.panels.handle('office.hooks', (input) => changeHooks(input))
   orca.panels.handle('office.state', async () => {
-    const [remote, native] = await Promise.allSettled([
+    const [remote, native, roster] = await Promise.allSettled([
       localState(local.base),
-      orca.host.call('agents.list', {}).then(nativeTasks),
+      (local.native ? local.native.activity() : orca.host.call('agents.list', {})).then(
+        nativeTasks,
+      ),
+      local.native?.roster(),
     ])
     if (remote.status === 'rejected' && native.status === 'rejected') throw Error('Sem conexão')
     const x = remote.value || {
@@ -93,7 +96,10 @@ export function registerPanel(orca, local) {
       automation: { mode: 'off' },
     }
     x.service = local.info
-    const busy = new Set(x.tasks.filter((t) => t.status === 'running').map((t) => t.agent))
+    x.roster = roster.value
+    const busy = new Set(
+      x.tasks.filter((t) => !t.role && t.status === 'running').map((t) => t.agent),
+    )
     for (const t of native.value || []) {
       if (busy.has(t.agent) || (!x.nativeOnly && t.status === 'done')) continue
       x.tasks.push(t)
