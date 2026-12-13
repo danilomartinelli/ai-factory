@@ -120,7 +120,7 @@ export function registerPanel(orca, local) {
       (action === 'start' && (typeof goal !== 'string' || !goal.trim() || goal.length > 3000))
     )
       throw Error('Pedido inválido')
-    if (action === 'start' && local.info?.managed && local.native.paths.length)
+    if (action === 'start' && local.info?.managed && (workspace || local.native.configured))
       return local.native.manual(goal, workspace)
     const base = local.base
     await localState(base)
